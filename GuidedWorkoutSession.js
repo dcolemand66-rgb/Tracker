@@ -423,7 +423,7 @@ const styles = StyleSheet.create({
     marginTop: 24,
     alignSelf: 'center',
   },
-  bigBtnText: { color: '#fff', fontSize: 17, fontWeight: '800' },
+  bigBtnText: { color: '#0a1503', fontSize: 17, fontWeight: '800' },
   bigBtnAlt: { backgroundColor: 'transparent', borderWidth: 1, borderColor: GOLD },
   bigBtnTextAlt: { color: GOLD },
 });

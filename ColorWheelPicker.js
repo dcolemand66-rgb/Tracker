@@ -12,52 +12,53 @@ function hslToHex(h, s, l) {
   return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
 }
 
-// A real 2D color picker: drag anywhere in the square for
-// saturation/lightness, drag the strip below for hue. Built with
-// PanResponder (React Native's purpose-built drag API) rather than raw
-// responder props, and measureInWindow for accurate page-coordinate
-// mapping, since the simpler approach didn't reliably register drags.
-export default function ColorWheelPicker({ onPick }) {
+const clamp01 = (n) => Math.max(0, Math.min(1, n));
+
+// A 2D color picker: drag in the square for saturation/lightness, drag the
+// strip below for hue.
+//
+// Why the thumb now sticks to your finger: the old version read
+// locationX/locationY on every move, but on Android those get re-based onto
+// whichever child view is under the finger, so the thumb jumped around and
+// lagged. Now the touch's starting point is read once (on touch-down, when
+// the target is reliably the square itself) and every move after that is
+// that start plus how far the finger has travelled (dx/dy). That is exact,
+// regardless of scrolling or which child the touch is over.
+//
+// onDragChange(true/false) lets a parent ScrollView freeze while you drag,
+// otherwise the page scrolls instead of the picker moving on vertical drags.
+export default function ColorWheelPicker({ onPick, onDragChange }) {
   const [hue, setHue] = useState(30);
   const [sat, setSat] = useState(0.75);
   const [lightY, setLightY] = useState(0.45); // 0 = top of square (light), 1 = bottom (dark)
   const [squareHeight, setSquareHeight] = useState(240);
 
-  const squareWidth = useRef(240);
+  const squareSize = useRef({ w: 240, h: 240 });
   const stripWidth = useRef(300);
+  const squareStart = useRef({ x: 0, y: 0 });
+  const stripStart = useRef(0);
 
-  // Keep a margin off pure white/black at the extreme edges so the
-  // thumb is never sitting on a fully-washed-out or fully-black pixel.
+  // The PanResponders are created once, so they read the latest callback
+  // through a ref instead of capturing a stale one.
+  const dragCb = useRef(onDragChange);
+  dragCb.current = onDragChange;
+  const notify = (dragging) => {
+    if (dragCb.current) dragCb.current(dragging);
+  };
+
+  // Keep a margin off pure white/black at the extreme edges so the thumb is
+  // never sitting on a fully-washed-out or fully-black pixel.
   const light = 0.92 - lightY * 0.85;
   const currentColor = hslToHex(hue, sat, light);
   const pureHueColor = hslToHex(hue, 1, 0.5);
 
-  // locationX/locationY are relative to the view that received the
-  // touch, so they stay correct no matter how far the page is scrolled.
-  // The cached measureInWindow approach broke precisely because this
-  // section sits far down a scrolling screen: the stored y was captured
-  // at layout time and was stale by the time you actually touched it,
-  // which pinned the thumb to the top of the square.
-  function updateFromSquare(evt) {
-    const { locationX, locationY } = evt.nativeEvent;
-    const w = squareWidth.current || 1;
-    const h = squareHeight || 1;
-    setSat(Math.max(0, Math.min(1, locationX / w)));
-    setLightY(Math.max(0, Math.min(1, locationY / h)));
+  function setFromSquare(x, y) {
+    setSat(clamp01(x / (squareSize.current.w || 1)));
+    setLightY(clamp01(y / (squareSize.current.h || 1)));
   }
 
-  // Same fix as the square above: locationX is relative to the strip
-  // itself, so it stays correct regardless of scroll position. This
-  // used to use pageX against a stripLayout.current.x cached once at
-  // onLayout time, which went stale (and created a visible gap between
-  // the finger and the selected hue) the moment the screen scrolled
-  // after that initial measurement - exactly the same bug the square
-  // already had fixed, just not yet applied here too.
-  function updateFromHue(evt) {
-    const { locationX } = evt.nativeEvent;
-    const width = stripWidth.current || 1;
-    const pct = Math.max(0, Math.min(1, locationX / width));
-    setHue(Math.round(pct * 360));
+  function setFromStrip(x) {
+    setHue(Math.round(clamp01(x / (stripWidth.current || 1)) * 360));
   }
 
   const squarePan = useRef(
@@ -65,8 +66,17 @@ export default function ColorWheelPicker({ onPick }) {
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: updateFromSquare,
-      onPanResponderMove: updateFromSquare,
+      onPanResponderGrant: (evt) => {
+        const { locationX, locationY } = evt.nativeEvent;
+        squareStart.current = { x: locationX, y: locationY };
+        setFromSquare(locationX, locationY);
+        notify(true);
+      },
+      onPanResponderMove: (evt, g) => {
+        setFromSquare(squareStart.current.x + g.dx, squareStart.current.y + g.dy);
+      },
+      onPanResponderRelease: () => notify(false),
+      onPanResponderTerminate: () => notify(false),
     })
   ).current;
 
@@ -75,8 +85,14 @@ export default function ColorWheelPicker({ onPick }) {
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: updateFromHue,
-      onPanResponderMove: updateFromHue,
+      onPanResponderGrant: (evt) => {
+        stripStart.current = evt.nativeEvent.locationX;
+        setFromStrip(stripStart.current);
+        notify(true);
+      },
+      onPanResponderMove: (evt, g) => setFromStrip(stripStart.current + g.dx),
+      onPanResponderRelease: () => notify(false),
+      onPanResponderTerminate: () => notify(false),
     })
   ).current;
 
@@ -96,8 +112,9 @@ export default function ColorWheelPicker({ onPick }) {
       <View
         style={[styles.satLightSquare, { height: squareHeight, backgroundColor: pureHueColor }]}
         onLayout={(e) => {
-          squareWidth.current = e.nativeEvent.layout.width;
-          setSquareHeight(e.nativeEvent.layout.width);
+          const { width } = e.nativeEvent.layout;
+          squareSize.current = { w: width, h: width };
+          setSquareHeight(width);
         }}
         {...squarePan.panHandlers}
       >
@@ -135,6 +152,7 @@ export default function ColorWheelPicker({ onPick }) {
         {Array.from({ length: HUE_STEPS }).map((_, i) => (
           <View
             key={i}
+            pointerEvents="none"
             style={{ flex: 1, height: '100%', backgroundColor: hslToHex((i / HUE_STEPS) * 360, 1, 0.5) }}
           />
         ))}
@@ -158,12 +176,12 @@ const styles = StyleSheet.create({
   previewLabel: { fontSize: 11, color: DIM, fontWeight: '600' },
   previewHex: { fontSize: 15, color: INK, fontWeight: '700', marginTop: 2 },
   addBtn: {
-    backgroundColor: '#d9a441',
+    backgroundColor: '#97ce4c',
     borderRadius: 10,
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
-  addBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  addBtnText: { color: '#0a1503', fontWeight: '700', fontSize: 14 },
   satLightSquare: {
     width: '100%',
     borderRadius: 12,
@@ -174,11 +192,11 @@ const styles = StyleSheet.create({
   gradientCol: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, flexDirection: 'column' },
   squareThumb: {
     position: 'absolute',
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    marginLeft: -11,
-    marginTop: -11,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    marginLeft: -13,
+    marginTop: -13,
     borderWidth: 3,
     borderColor: '#fff',
     shadowColor: '#000',
@@ -201,4 +219,3 @@ const styles = StyleSheet.create({
     borderColor: '#00000055',
   },
 });
-

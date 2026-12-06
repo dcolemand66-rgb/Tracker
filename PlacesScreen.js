@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ScrollView,
   View,
@@ -10,145 +10,120 @@ import {
   StyleSheet,
   Alert,
   Linking,
+  useWindowDimensions,
 } from 'react-native';
-import { pickCompressedImage } from './imagePicker';
+import { LinearGradient } from 'expo-linear-gradient';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { WebView } from 'react-native-webview';
-import { shared, GOLD, ROSE, INK, DIM, CARD, BORDER } from './theme';
+import YoutubePlayer from 'react-native-youtube-iframe';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { pickCompressedImage } from './imagePicker';
+import { shared, GOLD, ROSE, INK, DIM, CARD, BORDER, INPUT_BG, JADE_LIGHT } from './theme';
+import PinLocation from './PinLocation';
+import DateCard from './DateCard';
+import {
+  HOURS_DAYS,
+  toMinutes,
+  minsTo24,
+  fmt12,
+  minsToDate,
+  normalizeHours,
+  daySpan,
+  hasAnyHours,
+  openStatus,
+  composeLocal,
+  parseSched,
+  shortDate,
+  formatPlaceDateTime,
+  relativeDay,
+  quickSchedule,
+  getYouTubeId,
+  isDirectVideoUrl,
+  isFacebookUrl,
+  getVideoEmbed,
+  canPlayInApp,
+  VideoPlayer,
+  Chip,
+  matchesLocation,
+  filterLabel,
+} from './placeKit';
+import { directionsUrl, distanceMiles, formatDistance, hasPin } from './geo';
 
-const HOURS_DAYS = [
-  { key: 'sun', label: 'Sunday' },
-  { key: 'mon', label: 'Monday' },
-  { key: 'tue', label: 'Tuesday' },
-  { key: 'wed', label: 'Wednesday' },
-  { key: 'thu', label: 'Thursday' },
-  { key: 'fri', label: 'Friday' },
-  { key: 'sat', label: 'Saturday' },
-];
+
+const BG = '#070d0b';
 
 function makeId() {
   return 'pl' + Date.now() + Math.random().toString(36).slice(2, 8);
 }
 
-function isPlaceOpenNow(place) {
-  if (!place.hours || typeof place.hours !== 'object') return null;
-  const now = new Date();
-  const key = HOURS_DAYS[now.getDay()].key;
-  const day = place.hours[key];
-  if (!day || day.closed || !day.open || !day.close) return false;
-  const [oh, om] = day.open.split(':').map(Number);
-  const [ch, cm] = day.close.split(':').map(Number);
-  const openMins = oh * 60 + om;
-  const closeMins = ch * 60 + cm;
-  const nowMins = now.getHours() * 60 + now.getMinutes();
-  if (closeMins > openMins) return nowMins >= openMins && nowMins < closeMins;
-  return nowMins >= openMins || nowMins < closeMins;
+function emptyDraft() {
+  return {
+    name: '',
+    location: '',
+    notes: '',
+    cost: '',
+    dateTime: '',
+    videoUrl: '',
+    image: null,
+    visited: false,
+    hours: null,
+    lat: null,
+    lng: null,
+  };
 }
 
-function hasAnyHours(place) {
-  if (!place.hours || typeof place.hours !== 'object') return false;
-  return HOURS_DAYS.some((d) => {
-    const day = place.hours[d.key];
-    return day && (day.closed || (day.open && day.close));
-  });
-}
-
-function formatTime12(t) {
-  if (!t) return '';
-  const [h, m] = t.split(':').map(Number);
-  const period = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
-}
-
-function formatPlaceDateTime(val) {
-  if (!val) return '';
-  const d = new Date(val);
-  if (isNaN(d.getTime())) return val;
-  const dateStr = d.toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-  const timeStr = d.toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-  return `${dateStr} at ${timeStr}`;
-}
-
-function mapsUrlFor(location) {
-  return (
-    'https://www.google.com/maps/search/?api=1&query=' +
-    encodeURIComponent(location)
-  );
-}
-
-function isDirectVideoUrl(url) {
-  return /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(url);
-}
-
-function isFacebookUrl(url) {
-  try {
-    const host = new URL(url).hostname.replace('www.', '');
-    return host === 'facebook.com' || host === 'm.facebook.com' || host === 'fb.watch';
-  } catch (e) {
-    return false;
-  }
-}
-
-// Returns { type: 'youtube'|'facebook'|'direct'|null, uri, html }
-// describing how to render this video inside the in-app WebView player.
-function getVideoEmbed(url) {
-  if (!url) return null;
-  const ytId = getYouTubeId(url);
-  if (ytId) {
-    return {
-      type: 'youtube',
-      uri: `https://www.youtube.com/embed/${ytId}?rel=0&autoplay=1&playsinline=1`,
-    };
-  }
-  if (isDirectVideoUrl(url)) {
-    return {
-      type: 'direct',
-      html: `<html><body style="margin:0;background:#000;"><video src="${url}" controls autoplay playsinline style="width:100%;height:100%;"></video></body></html>`,
-    };
-  }
-  if (isFacebookUrl(url)) {
-    return {
-      type: 'facebook',
-      uri: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(
-        url
-      )}&show_text=false&autoplay=true`,
-    };
-  }
-  return { type: 'other', uri: url };
-}
-
-export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlaces, setTravelPlaces, initialKind }) {
+export default function PlacesScreen({
+  datingPlaces,
+  setDatingPlaces,
+  travelPlaces,
+  setTravelPlaces,
+  initialKind,
+  myLocation,
+  hideTitle,
+  openId,
+  onOpened,
+  editId,
+  locationFilter,
+}) {
   const kind = initialKind || 'dating';
+  const insets = useSafeAreaInsets();
+  const { width: winWidth } = useWindowDimensions();
+  const playerHeight = Math.round(winWidth * (9 / 16));
   const [detailId, setDetailId] = useState(null);
+  const [hoursOpen, setHoursOpen] = useState(false);
   const [videoPlayerUrl, setVideoPlayerUrl] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState(emptyDraft());
+  const [timePick, setTimePick] = useState(null); // { dayKey, field } | { sched: true }
+  const [showDatePick, setShowDatePick] = useState(false);
 
-  function emptyDraft() {
-    return {
-      name: '',
-      location: '',
-      notes: '',
-      cost: '',
-      dateTime: '',
-      videoUrl: '',
-      image: null,
-      visited: false,
-    };
-  }
-
-  const list = kind === 'dating' ? datingPlaces : travelPlaces;
+  const list = (kind === 'dating' ? datingPlaces : travelPlaces) || [];
   const setList = kind === 'dating' ? setDatingPlaces : setTravelPlaces;
   const detailPlace = list.find((p) => p.id === detailId);
+  const emoji = kind === 'dating' ? '💕' : '✈️';
+  const shown = list.filter((p) => matchesLocation('place', p, locationFilter));
+
+  // Lets the combined Dating screen open a specific place straight to its detail.
+  useEffect(() => {
+    if (openId) {
+      setDetailId(openId);
+      if (onOpened) onOpened();
+    }
+  }, [openId, onOpened]);
+
+  // The combined Dating screen can ask for a place's editor to open.
+  useEffect(() => {
+    if (editId) {
+      const p = list.find((x) => x.id === editId);
+      if (p) openEdit(p);
+      if (onOpened) onOpened();
+    }
+  }, [editId]);
+
+  useEffect(() => {
+    setHoursOpen(false);
+  }, [detailId]);
 
   function openAdd() {
     setEditingId(null);
@@ -168,6 +143,8 @@ export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlac
       image: place.image || null,
       visited: !!place.visited,
       hours: place.hours || null,
+      lat: typeof place.lat === 'number' ? place.lat : null,
+      lng: typeof place.lng === 'number' ? place.lng : null,
     });
     setModalOpen(true);
   }
@@ -198,7 +175,9 @@ export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlac
       videoUrl: draft.videoUrl.trim(),
       image: draft.image,
       visited: draft.visited,
-      hours: draft.hours || null,
+      hours: normalizeHours(draft.hours),
+      lat: typeof draft.lat === 'number' ? draft.lat : null,
+      lng: typeof draft.lng === 'number' ? draft.lng : null,
     };
     if (editingId) {
       setList((prev) => prev.map((p) => (p.id === editingId ? place : p)));
@@ -217,48 +196,269 @@ export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlac
         onPress: () => {
           setList((prev) => prev.filter((p) => p.id !== editingId));
           setModalOpen(false);
+          setDetailId(null);
         },
       },
     ]);
   }
 
+  function toggleVisited(id) {
+    setList((prev) => prev.map((p) => (p.id === id ? { ...p, visited: !p.visited } : p)));
+  }
+
+  // ---- hours editing ----
+  function setDayField(dayKey, patch) {
+    setDraft((prev) => {
+      const cur = (prev.hours && prev.hours[dayKey]) || { open: '', close: '', closed: false };
+      return { ...prev, hours: { ...(prev.hours || {}), [dayKey]: { ...cur, ...patch } } };
+    });
+  }
+
+  function sameEveryDay() {
+    const src = HOURS_DAYS.map((d) => draft.hours && draft.hours[d.key]).find(
+      (day) => day && !day.closed && toMinutes(day.open) != null && toMinutes(day.close) != null
+    );
+    if (!src) {
+      Alert.alert('Set one day first', 'Pick open and close times for any day, then tap this to copy them to every day.');
+      return;
+    }
+    const all = {};
+    HOURS_DAYS.forEach((d) => {
+      all[d.key] = { open: src.open, close: src.close, closed: false };
+    });
+    setDraft((prev) => ({ ...prev, hours: all }));
+  }
+
+  function onTimeChange(e, d) {
+    const target = timePick;
+    setTimePick(null);
+    if (!target || e.type === 'dismissed' || !d) return;
+    const mins = d.getHours() * 60 + d.getMinutes();
+    if (target.sched) {
+      const base = parseSched(draft.dateTime) || new Date();
+      setDraft((prev) => ({ ...prev, dateTime: composeLocal(base, mins) }));
+    } else {
+      setDayField(target.dayKey, { [target.field]: minsTo24(mins), closed: false });
+    }
+  }
+
+  function onDateChange(e, d) {
+    setShowDatePick(false);
+    if (e.type === 'dismissed' || !d) return;
+    const cur = parseSched(draft.dateTime);
+    const mins = cur ? cur.getHours() * 60 + cur.getMinutes() : 19 * 60;
+    setDraft((prev) => ({ ...prev, dateTime: composeLocal(d, mins) }));
+  }
+
+  // Value shown in the native time dialog when it opens.
+  function timePickValue() {
+    if (!timePick) return new Date();
+    if (timePick.sched) return parseSched(draft.dateTime) || minsToDate(19 * 60);
+    const day = draft.hours && draft.hours[timePick.dayKey];
+    const m = day ? toMinutes(day[timePick.field]) : null;
+    if (m != null) return minsToDate(m);
+    return minsToDate(timePick.field === 'open' ? 9 * 60 : 21 * 60);
+  }
+
+  // ---------------------------------------------------------------------
+  // List card
+  // ---------------------------------------------------------------------
+  function renderCard(p) {
+    return (
+      <DateCard
+        key={p.id}
+        kind="place"
+        item={p}
+        emoji={emoji}
+        myLocation={myLocation}
+        onEdit={openEdit}
+        onToggleVisited={(x) => toggleVisited(x.id)}
+      />
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Detail screen
+  // ---------------------------------------------------------------------
+  function renderDetail() {
+    if (!detailPlace) return null;
+    const p = detailPlace;
+    const status = openStatus(p);
+    const hasVideo = canPlayInApp(p.videoUrl);
+    const sched = parseSched(p.dateTime);
+    const dist = myLocation && hasPin(p) ? formatDistance(distanceMiles(myLocation, p)) : '';
+    const todayKey = HOURS_DAYS[new Date().getDay()].key;
+    const canNavigate = hasPin(p) || !!p.location;
+    return (
+      <View style={[styles.detailScreen, { paddingTop: insets.top }]}>
+        <ScrollView contentContainerStyle={{ paddingBottom: 60 }} showsVerticalScrollIndicator={false}>
+          <View style={styles.mediaWrap}>
+            {hasVideo ? (
+              <VideoPlayer
+                key={p.videoUrl}
+                url={p.videoUrl}
+                autoplay={false}
+                width={winWidth}
+                height={playerHeight}
+              />
+            ) : p.image ? (
+              <Image source={{ uri: p.image }} style={styles.media} />
+            ) : (
+              <LinearGradient colors={['#3a2530', '#1a1215']} style={[styles.media, styles.cardImgEmpty]}>
+                <Text style={styles.heroEmoji}>{emoji}</Text>
+              </LinearGradient>
+            )}
+            <TouchableOpacity style={[styles.roundBtn, { left: 14 }]} onPress={() => setDetailId(null)}>
+              <Text style={styles.roundBtnText}>✕</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.roundBtn, { right: 14 }]} onPress={() => openEdit(p)}>
+              <Text style={styles.roundBtnText}>✎</Text>
+            </TouchableOpacity>
+          </View>
+
+          {p.videoUrl ? (
+            <View style={styles.videoLinks}>
+              {hasVideo ? (
+                <TouchableOpacity onPress={() => setVideoPlayerUrl(p.videoUrl)}>
+                  <Text style={styles.videoLink}>⛶ Full screen</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity onPress={() => Linking.openURL(p.videoUrl)}>
+                <Text style={styles.videoLink}>
+                  {hasVideo ? '↗ Open link' : '▶ Watch video (opens in browser)'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+          <View style={styles.detailBody}>
+            <Text style={styles.detailTitle}>{p.name}</Text>
+
+            <View style={styles.chipRow}>
+              {status ? <Chip text={status.text} tone={status.open ? 'good' : 'bad'} /> : null}
+              {p.visited ? <Chip text="✓ Visited" tone="good" /> : null}
+              {p.cost ? <Chip text={'💵 ' + p.cost} tone="gold" /> : null}
+              {dist ? <Chip text={'🧭 ' + dist + ' away'} /> : null}
+            </View>
+
+            <View style={styles.actionRow}>
+              {canNavigate ? (
+                <TouchableOpacity
+                  style={styles.primaryBtn}
+                  onPress={() => Linking.openURL(directionsUrl(p, p.location))}
+                >
+                  <Text style={styles.primaryBtnText}>🧭 Directions</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity style={styles.ghostBtn} onPress={() => toggleVisited(p.id)}>
+                <Text style={styles.ghostBtnText}>{p.visited ? 'Mark not visited' : '✓ Mark visited'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {sched ? (
+              <View style={styles.card2}>
+                <Text style={styles.card2Icon}>📅</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.card2Label}>Scheduled · {relativeDay(sched)}</Text>
+                  <Text style={styles.card2Value}>{formatPlaceDateTime(p.dateTime)}</Text>
+                </View>
+              </View>
+            ) : null}
+
+            {p.location ? (
+              <TouchableOpacity
+                style={styles.card2}
+                activeOpacity={0.8}
+                onPress={() => Linking.openURL(directionsUrl(p, p.location))}
+              >
+                <Text style={styles.card2Icon}>📍</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.card2Label}>Address</Text>
+                  <Text style={styles.card2Value}>{p.location}</Text>
+                </View>
+                <Text style={styles.card2Arrow}>↗</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {hasAnyHours(p) ? (
+              <View style={styles.card2Col}>
+                <TouchableOpacity
+                  style={styles.hoursHead}
+                  activeOpacity={0.8}
+                  onPress={() => setHoursOpen((v) => !v)}
+                >
+                  <Text style={styles.card2Icon}>🕒</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.card2Label}>Hours</Text>
+                    {status ? (
+                      <Text style={[styles.card2Value, { color: status.open ? JADE_LIGHT : ROSE }]}>
+                        {status.text}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Text style={styles.card2Arrow}>{hoursOpen ? '▴' : '▾'}</Text>
+                </TouchableOpacity>
+                {hoursOpen
+                  ? HOURS_DAYS.map((d) => {
+                      const day = p.hours[d.key];
+                      const sp = daySpan(day);
+                      const text = day && day.closed ? 'Closed' : sp ? fmt12(sp.o) + ' – ' + fmt12(sp.c) : '—';
+                      const isToday = d.key === todayKey;
+                      return (
+                        <View key={d.key} style={[styles.hoursRow, isToday && styles.hoursRowToday]}>
+                          <Text style={[styles.hoursDay, isToday && { color: GOLD, fontWeight: '700' }]}>{d.label}</Text>
+                          <Text style={[styles.hoursVal, isToday && { color: INK, fontWeight: '700' }]}>{text}</Text>
+                        </View>
+                      );
+                    })
+                  : null}
+              </View>
+            ) : null}
+
+            {p.notes ? (
+              <View style={styles.card2}>
+                <Text style={styles.card2Icon}>📝</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.card2Label}>Notes</Text>
+                  <Text style={styles.card2Value}>{p.notes}</Text>
+                </View>
+              </View>
+            ) : null}
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Editor
+  // ---------------------------------------------------------------------
+  const schedDate = parseSched(draft.dateTime);
+
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={shared.container}>
-        <Text style={shared.h1}>{kind === 'dating' ? 'Dating' : 'Traveling'}</Text>
+      <ScrollView contentContainerStyle={styles.listBody} showsVerticalScrollIndicator={false}>
+        {hideTitle ? null : (
+          <Text style={shared.h1}>{kind === 'dating' ? 'Dating' : 'Traveling'}</Text>
+        )}
 
         {list.length === 0 ? (
-          <View style={shared.block}>
-            <Text style={{ fontSize: 16, fontWeight: '600', color: INK, marginBottom: 4 }}>
-              No places yet
-            </Text>
-            <Text style={shared.tagline}>
+          <TouchableOpacity style={styles.empty} onPress={openAdd} activeOpacity={0.85}>
+            <Text style={styles.emptyEmoji}>{emoji}</Text>
+            <Text style={styles.emptyTitle}>No places yet</Text>
+            <Text style={styles.emptyText}>
               {kind === 'dating'
-                ? 'Add spots you want to check out.'
-                : 'Add places you want to visit abroad.'}
+                ? 'Add spots you want to check out. Tap to add your first one.'
+                : 'Add places you want to visit abroad. Tap to add your first one.'}
             </Text>
+          </TouchableOpacity>
+        ) : shown.length === 0 ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>Nothing in {filterLabel(locationFilter)}</Text>
+            <Text style={styles.emptyText}>Change the location filter to see your other places.</Text>
           </View>
         ) : (
-          <View style={shared.block}>
-            {list.map((p) => (
-              <TouchableOpacity
-                key={p.id}
-                style={[shared.row, p.visited && { opacity: 0.55 }]}
-                onPress={() => setDetailId(p.id)}
-                onLongPress={() => openEdit(p)}
-                delayLongPress={400}
-              >
-                {p.image ? (
-                  <Image source={{ uri: p.image }} style={shared.thumb66} />
-                ) : null}
-                <Text style={shared.rowName}>
-                  {p.visited ? '✅ ' : ''}
-                  {p.name}
-                </Text>
-                {p.cost ? <Text style={styles.costTag}>{p.cost}</Text> : null}
-              </TouchableOpacity>
-            ))}
-          </View>
+          shown.map(renderCard)
         )}
       </ScrollView>
 
@@ -266,134 +466,16 @@ export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlac
         <Text style={styles.fabText}>+</Text>
       </TouchableOpacity>
 
-      {/* Detail modal */}
+      {/* Detail */}
       <Modal
         visible={!!detailPlace}
         animationType="slide"
-        transparent
         onRequestClose={() => setDetailId(null)}
       >
-        {detailPlace ? (
-          <View style={styles.modalOverlay}>
-            <View style={styles.sheet}>
-              <ScrollView>
-                {detailPlace.image ? (
-                  <Image source={{ uri: detailPlace.image }} style={styles.hero} />
-                ) : null}
-                <View style={styles.detailHeadRow}>
-                  <Text style={styles.sheetTitle}>{detailPlace.name}</Text>
-                  <TouchableOpacity onPress={() => openEdit(detailPlace)}>
-                    <Text style={styles.editLink}>Edit</Text>
-                  </TouchableOpacity>
-                </View>
-                {detailPlace.visited ? (
-                  <Text style={{ color: GOLD, fontWeight: '600', marginBottom: 8 }}>
-                    ✅ Visited
-                  </Text>
-                ) : null}
-
-                {detailPlace.videoUrl ? (
-                  <TouchableOpacity
-                    style={styles.linkBtn}
-                    onPress={() => setVideoPlayerUrl(detailPlace.videoUrl)}
-                  >
-                    <Text style={styles.linkBtnText}>▶ Watch Video</Text>
-                  </TouchableOpacity>
-                ) : null}
-
-                {detailPlace.location ? (
-                  <TouchableOpacity
-                    style={styles.linkBtn}
-                    onPress={() =>
-                      Linking.openURL(mapsUrlFor(detailPlace.location))
-                    }
-                  >
-                    <Text style={styles.linkBtnText}>
-                      📍 {detailPlace.location} ↗
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
-
-                {detailPlace.dateTime ? (
-                  <View style={styles.infoBlock}>
-                    <Text style={styles.infoLabel}>Scheduled</Text>
-                    <Text style={styles.infoValue}>
-                      {formatPlaceDateTime(detailPlace.dateTime)}
-                    </Text>
-                  </View>
-                ) : null}
-
-                {hasAnyHours(detailPlace) ? (
-                  <View style={styles.infoBlock}>
-                    <Text style={styles.infoLabel}>Hours</Text>
-                    {(() => {
-                      const open = isPlaceOpenNow(detailPlace);
-                      return open !== null ? (
-                        <Text
-                          style={{
-                            color: open ? '#2e9e5b' : ROSE,
-                            fontWeight: '700',
-                            marginBottom: 6,
-                          }}
-                        >
-                          {open ? 'Open now' : 'Closed now'}
-                        </Text>
-                      ) : null;
-                    })()}
-                    {HOURS_DAYS.map((d) => {
-                      const day = detailPlace.hours[d.key];
-                      const text = day && day.closed
-                        ? 'Closed'
-                        : day && day.open && day.close
-                        ? `${formatTime12(day.open)} – ${formatTime12(day.close)}`
-                        : '—';
-                      const isToday =
-                        d.key === HOURS_DAYS[new Date().getDay()].key;
-                      return (
-                        <View
-                          key={d.key}
-                          style={[
-                            styles.hoursRow,
-                            isToday && { backgroundColor: '#332a13' },
-                          ]}
-                        >
-                          <Text style={styles.hoursDay}>{d.label}</Text>
-                          <Text style={styles.hoursVal}>{text}</Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-                ) : null}
-
-                {detailPlace.cost ? (
-                  <View style={styles.infoBlock}>
-                    <Text style={styles.infoLabel}>Typical cost</Text>
-                    <Text style={styles.infoValue}>{detailPlace.cost}</Text>
-                  </View>
-                ) : null}
-
-                {detailPlace.notes ? (
-                  <View style={styles.infoBlock}>
-                    <Text style={styles.infoLabel}>Notes</Text>
-                    <Text style={styles.infoValue}>{detailPlace.notes}</Text>
-                  </View>
-                ) : null}
-
-                <TouchableOpacity
-                  style={styles.cancelBtn}
-                  onPress={() => setDetailId(null)}
-                >
-                  <Text style={styles.cancelBtnText}>Close</Text>
-                </TouchableOpacity>
-              </ScrollView>
-            </View>
-          </View>
-        ) : (
-          <View />
-        )}
+        {renderDetail()}
       </Modal>
 
-      {/* Add/Edit modal */}
+      {/* Add/Edit */}
       <Modal
         visible={modalOpen}
         animationType="slide"
@@ -402,18 +484,12 @@ export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlac
       >
         <View style={styles.modalOverlay}>
           <View style={styles.sheet}>
-            <ScrollView keyboardShouldPersistTaps="handled">
-              <Text style={styles.sheetTitle}>
-                {editingId ? 'Edit Place' : 'Add Place'}
-              </Text>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <Text style={styles.sheetTitle}>{editingId ? 'Edit Place' : 'Add Place'}</Text>
 
-              {draft.image ? (
-                <Image source={{ uri: draft.image }} style={styles.hero} />
-              ) : null}
+              {draft.image ? <Image source={{ uri: draft.image }} style={styles.editHero} /> : null}
               <TouchableOpacity style={styles.imgBtn} onPress={pickImage}>
-                <Text style={styles.imgBtnText}>
-                  {draft.image ? 'Change Photo' : 'Add Photo'}
-                </Text>
+                <Text style={styles.imgBtnText}>{draft.image ? 'Change Photo' : '📷 Add Photo'}</Text>
               </TouchableOpacity>
 
               <Text style={styles.label}>Name</Text>
@@ -422,7 +498,7 @@ export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlac
                 value={draft.name}
                 onChangeText={(v) => setDraft((d) => ({ ...d, name: v }))}
                 placeholder="e.g. Rooftop Bar"
-                placeholderTextColor="#9aa5b1"
+                placeholderTextColor="#7c7466"
               />
 
               <Text style={styles.label}>Location</Text>
@@ -431,7 +507,19 @@ export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlac
                 value={draft.location}
                 onChangeText={(v) => setDraft((d) => ({ ...d, location: v }))}
                 placeholder="Address or area"
-                placeholderTextColor="#9aa5b1"
+                placeholderTextColor="#7c7466"
+              />
+              <PinLocation
+                value={draft}
+                address={draft.location}
+                onChange={(p) =>
+                  setDraft((d) => ({
+                    ...d,
+                    lat: p.lat,
+                    lng: p.lng,
+                    location: !d.location && p.foundAddress ? p.foundAddress : d.location,
+                  }))
+                }
               />
 
               <Text style={styles.label}>Typical cost (optional)</Text>
@@ -439,120 +527,123 @@ export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlac
                 style={styles.input}
                 value={draft.cost}
                 onChangeText={(v) => setDraft((d) => ({ ...d, cost: v }))}
-                placeholder="e.g. 60 for two"
-                placeholderTextColor="#9aa5b1"
+                placeholder="e.g. $60 for two"
+                placeholderTextColor="#7c7466"
               />
 
               <Text style={styles.label}>Notes</Text>
               <TextInput
-                style={[styles.input, { height: 70 }]}
+                style={[styles.input, { height: 70, textAlignVertical: 'top' }]}
                 value={draft.notes}
                 onChangeText={(v) => setDraft((d) => ({ ...d, notes: v }))}
                 placeholder="Notes"
-                placeholderTextColor="#9aa5b1"
+                placeholderTextColor="#7c7466"
                 multiline
               />
 
-              <Text style={styles.label}>Video URL (optional)</Text>
+              <Text style={styles.label}>Video link (optional)</Text>
               <TextInput
                 style={styles.input}
                 value={draft.videoUrl}
                 onChangeText={(v) => setDraft((d) => ({ ...d, videoUrl: v }))}
                 placeholder="YouTube, Facebook, or direct link"
-                placeholderTextColor="#9aa5b1"
+                placeholderTextColor="#7c7466"
                 autoCapitalize="none"
+                autoCorrect={false}
               />
 
-              <Text style={styles.label}>
-                Scheduled Date/Time (optional, ISO format)
-              </Text>
-              <TextInput
-                style={styles.input}
-                value={draft.dateTime}
-                onChangeText={(v) => setDraft((d) => ({ ...d, dateTime: v }))}
-                placeholder="2026-08-01T19:00:00"
-                placeholderTextColor="#9aa5b1"
-              />
+              <Text style={styles.label}>When are you going? (optional)</Text>
+              <View style={styles.quickRow}>
+                {[
+                  ['Tonight', 'tonight'],
+                  ['Tomorrow', 'tomorrow'],
+                  ['Saturday', 'saturday'],
+                ].map(([label, key]) => (
+                  <TouchableOpacity
+                    key={key}
+                    style={styles.quickChip}
+                    onPress={() => setDraft((d) => ({ ...d, dateTime: quickSchedule(key) }))}
+                  >
+                    <Text style={styles.quickChipText}>{label} 7 PM</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <View style={styles.schedRow}>
+                <TouchableOpacity style={styles.schedBtn} onPress={() => setShowDatePick(true)}>
+                  <Text style={styles.schedBtnText}>📅 {schedDate ? shortDate(schedDate) : 'Pick a date'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.schedBtn} onPress={() => setTimePick({ sched: true })}>
+                  <Text style={styles.schedBtnText}>
+                    🕖 {schedDate ? fmt12(schedDate.getHours() * 60 + schedDate.getMinutes()) : 'Pick a time'}
+                  </Text>
+                </TouchableOpacity>
+                {draft.dateTime ? (
+                  <TouchableOpacity style={styles.clearBtn} onPress={() => setDraft((d) => ({ ...d, dateTime: '' }))}>
+                    <Text style={styles.clearBtnText}>✕</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
 
               <TouchableOpacity
                 style={styles.visitedRow}
-                onPress={() =>
-                  setDraft((d) => ({ ...d, visited: !d.visited }))
-                }
+                onPress={() => setDraft((d) => ({ ...d, visited: !d.visited }))}
               >
-                <View
-                  style={[
-                    styles.checkbox,
-                    draft.visited && styles.checkboxDone,
-                  ]}
-                >
-                  {draft.visited ? (
-                    <Text style={{ color: '#fff', fontSize: 13 }}>✓</Text>
-                  ) : null}
+                <View style={[styles.checkbox, draft.visited && styles.checkboxDone]}>
+                  {draft.visited ? <Text style={{ color: '#0a1503', fontSize: 13, fontWeight: '800' }}>✓</Text> : null}
                 </View>
-                <Text style={{ fontSize: 14, color: INK }}>
-                  Mark as visited
-                </Text>
+                <Text style={{ fontSize: 14, color: INK }}>Mark as visited</Text>
               </TouchableOpacity>
 
-              <Text style={styles.label}>Hours</Text>
+              <View style={styles.hoursTitleRow}>
+                <Text style={[styles.label, { marginTop: 0, marginBottom: 0 }]}>Hours</Text>
+                <TouchableOpacity onPress={sameEveryDay}>
+                  <Text style={styles.sameLink}>Same every day</Text>
+                </TouchableOpacity>
+              </View>
               {HOURS_DAYS.map((d) => {
-                const day = (draft.hours && draft.hours[d.key]) || {
-                  open: '',
-                  close: '',
-                  closed: false,
-                };
-                function updateDay(patch) {
-                  setDraft((prev) => ({
-                    ...prev,
-                    hours: {
-                      ...(prev.hours || {}),
-                      [d.key]: { ...day, ...patch },
-                    },
-                  }));
-                }
+                const day = (draft.hours && draft.hours[d.key]) || { open: '', close: '', closed: false };
+                const o = toMinutes(day.open);
+                const c = toMinutes(day.close);
                 return (
                   <View key={d.key} style={styles.hoursEditRow}>
                     <Text style={styles.hoursEditDay}>{d.label.slice(0, 3)}</Text>
-                    <TextInput
-                      style={[styles.hoursEditInput, day.closed && styles.hoursEditInputDisabled]}
-                      value={day.open}
-                      onChangeText={(v) => updateDay({ open: v })}
-                      placeholder="09:00"
-                      placeholderTextColor="#9aa5b1"
-                      editable={!day.closed}
-                    />
-                    <Text style={styles.hoursEditSep}>–</Text>
-                    <TextInput
-                      style={[styles.hoursEditInput, day.closed && styles.hoursEditInputDisabled]}
-                      value={day.close}
-                      onChangeText={(v) => updateDay({ close: v })}
-                      placeholder="21:00"
-                      placeholderTextColor="#9aa5b1"
-                      editable={!day.closed}
-                    />
+                    <TouchableOpacity
+                      style={[styles.timeBtn, day.closed && styles.timeBtnOff]}
+                      disabled={day.closed}
+                      onPress={() => setTimePick({ dayKey: d.key, field: 'open' })}
+                    >
+                      <Text style={[styles.timeBtnText, o == null && { color: DIM }]}>
+                        {day.closed ? '—' : o != null ? fmt12(o) : 'Opens'}
+                      </Text>
+                    </TouchableOpacity>
+                    <Text style={styles.hoursEditSep}>to</Text>
+                    <TouchableOpacity
+                      style={[styles.timeBtn, day.closed && styles.timeBtnOff]}
+                      disabled={day.closed}
+                      onPress={() => setTimePick({ dayKey: d.key, field: 'close' })}
+                    >
+                      <Text style={[styles.timeBtnText, c == null && { color: DIM }]}>
+                        {day.closed ? '—' : c != null ? fmt12(c) : 'Closes'}
+                      </Text>
+                    </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.hoursClosedBtn}
-                      onPress={() => updateDay({ closed: !day.closed })}
+                      onPress={() => setDayField(d.key, { closed: !day.closed })}
                     >
-                      <View style={[styles.checkbox, day.closed && styles.checkboxDone]}>
-                        {day.closed ? (
-                          <Text style={{ color: '#fff', fontSize: 11 }}>✓</Text>
-                        ) : null}
+                      <View style={[styles.checkbox, { marginRight: 5 }, day.closed && styles.checkboxDone]}>
+                        {day.closed ? <Text style={{ color: '#0a1503', fontSize: 11, fontWeight: '800' }}>✓</Text> : null}
                       </View>
                       <Text style={styles.hoursClosedLabel}>Closed</Text>
                     </TouchableOpacity>
                   </View>
                 );
               })}
-              <Text style={[shared.tagline, { marginTop: 4 }]}>
-                Times are 24-hour format, e.g. 09:00 and 21:00.
+              <Text style={[shared.tagline, { marginTop: 6 }]}>
+                Tap a time to pick it. Set one day, then tap "Same every day".
               </Text>
 
               <TouchableOpacity style={styles.saveBtn} onPress={savePlace}>
-                <Text style={styles.saveBtnText}>
-                  {editingId ? 'Save Changes' : 'Add Place'}
-                </Text>
+                <Text style={styles.saveBtnText}>{editingId ? 'Save Changes' : 'Add Place'}</Text>
               </TouchableOpacity>
 
               {editingId ? (
@@ -561,45 +652,44 @@ export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlac
                 </TouchableOpacity>
               ) : null}
 
-              <TouchableOpacity
-                style={styles.cancelBtn}
-                onPress={() => setModalOpen(false)}
-              >
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setModalOpen(false)}>
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
             </ScrollView>
           </View>
         </View>
+
+        {timePick ? (
+          <DateTimePicker
+            value={timePickValue()}
+            mode="time"
+            is24Hour={false}
+            onChange={onTimeChange}
+          />
+        ) : null}
+        {showDatePick ? (
+          <DateTimePicker value={schedDate || new Date()} mode="date" onChange={onDateChange} />
+        ) : null}
       </Modal>
 
-      {/* In-app fullscreen video player */}
+      {/* Full-screen video */}
       <Modal
         visible={!!videoPlayerUrl}
         animationType="fade"
         onRequestClose={() => setVideoPlayerUrl(null)}
       >
-        <View style={styles.videoScreen}>
+        <View style={[styles.videoScreen, { paddingTop: insets.top }]}>
           <TouchableOpacity
-            style={styles.videoCloseBtn}
+            style={[styles.videoCloseBtn, { top: insets.top + 10 }]}
             onPress={() => setVideoPlayerUrl(null)}
           >
             <Text style={styles.videoCloseText}>✕</Text>
           </TouchableOpacity>
-          {videoPlayerUrl
-            ? (() => {
-                const embed = getVideoEmbed(videoPlayerUrl);
-                if (!embed) return null;
-                return (
-                  <WebView
-                    style={{ flex: 1, backgroundColor: '#000' }}
-                    source={embed.html ? { html: embed.html } : { uri: embed.uri }}
-                    allowsFullscreenVideo
-                    allowsInlineMediaPlayback
-                    mediaPlaybackRequiresUserAction={false}
-                  />
-                );
-              })()
-            : null}
+          {videoPlayerUrl ? (
+            <View style={{ flex: 1, justifyContent: 'center' }}>
+              <VideoPlayer url={videoPlayerUrl} autoplay width={winWidth} height={playerHeight} />
+            </View>
+          ) : null}
         </View>
       </Modal>
     </View>
@@ -607,90 +697,227 @@ export default function PlacesScreen({ datingPlaces, setDatingPlaces, travelPlac
 }
 
 const styles = StyleSheet.create({
+  listBody: { padding: 16, paddingBottom: 140 },
+
+  // list cards
+  card: {
+    backgroundColor: CARD,
+    borderRadius: 20,
+    marginBottom: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  cardMedia: { height: 180, backgroundColor: '#000' },
+  cardImg: { width: '100%', height: '100%' },
+  cardImgEmpty: { alignItems: 'center', justifyContent: 'center' },
+  cardEmoji: { fontSize: 54, opacity: 0.85 },
+  cardShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 110 },
+  cardTopRow: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  badgeGood: { backgroundColor: 'rgba(46,158,91,0.92)', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
+  badgeDark: { backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
+  badgeText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  cardTitleWrap: { position: 'absolute', left: 14, right: 14, bottom: 12 },
+  cardName: { color: '#fff', fontSize: 22, fontWeight: '800' },
+  cardLoc: { color: 'rgba(255,255,255,0.8)', fontSize: 12, marginTop: 3 },
+  cardFoot: { flexDirection: 'row', flexWrap: 'wrap', padding: 12, paddingBottom: 4 },
+  chip: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  chipText: { fontSize: 12, fontWeight: '700' },
+
+  empty: {
+    alignItems: 'center',
+    backgroundColor: CARD,
+    borderRadius: 20,
+    padding: 32,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderStyle: 'dashed',
+  },
+  emptyEmoji: { fontSize: 44, marginBottom: 10 },
+  emptyTitle: { color: INK, fontSize: 18, fontWeight: '800', marginBottom: 6 },
+  emptyText: { color: DIM, fontSize: 13, textAlign: 'center', lineHeight: 19 },
+
   fab: {
     position: 'absolute',
     right: 20,
     bottom: 90,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     backgroundColor: GOLD,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
+    shadowColor: GOLD,
+    shadowOpacity: 0.45,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
-  fabText: { color: '#fff', fontSize: 30, fontWeight: '400', marginTop: -2 },
-  modalOverlay: {
+  fabText: { color: '#0a1503', fontSize: 30, fontWeight: '500', marginTop: -2 },
+
+  // detail
+  detailScreen: { flex: 1, backgroundColor: BG },
+  mediaWrap: { width: '100%', backgroundColor: '#000' },
+  media: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000' },
+  heroEmoji: { fontSize: 72, opacity: 0.85 },
+  thumbWrap: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  thumbImg: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
+  thumbShade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.35)' },
+  playCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: 'rgba(151,206,76,0.95)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playGlyph: { color: '#0a1503', fontSize: 24, marginLeft: 4 },
+  thumbNote: { position: 'absolute', bottom: 10, color: '#fff', fontSize: 12, fontWeight: '700' },
+  roundBtn: {
+    position: 'absolute',
+    top: 14,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 8,
+    zIndex: 10,
+  },
+  roundBtnText: { color: '#fff', fontSize: 18, fontWeight: '700' },
+  videoLinks: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 10 },
+  videoLink: { color: GOLD, fontSize: 13, fontWeight: '700' },
+  detailBody: { padding: 18, paddingTop: 14 },
+  detailTitle: { color: INK, fontSize: 28, fontWeight: '800', marginBottom: 10 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap' },
+  actionRow: { flexDirection: 'row', gap: 10, marginTop: 6, marginBottom: 16 },
+  primaryBtn: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: CARD,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    paddingBottom: 40,
-    maxHeight: '90%',
-  },
-  sheetTitle: { fontSize: 20, fontWeight: '700', color: INK, marginBottom: 12 },
-  detailHeadRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    backgroundColor: GOLD,
+    borderRadius: 14,
+    paddingVertical: 14,
     alignItems: 'center',
   },
-  editLink: { color: GOLD, fontWeight: '700', fontSize: 14 },
-  hero: { width: '100%', height: 180, borderRadius: 14, marginBottom: 12 },
-  linkBtn: {
-    backgroundColor: '#232d3a',
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginBottom: 10,
+  primaryBtnText: { color: '#0a1503', fontSize: 15, fontWeight: '800' },
+  ghostBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: GOLD,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
   },
-  linkBtnText: { fontSize: 14, color: INK, fontWeight: '600' },
-  costTag: { color: GOLD, fontSize: 13, fontWeight: '700', marginLeft: 8 },
-  infoBlock: { marginTop: 6, marginBottom: 14 },
-  infoLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#9aa5b1',
-    textTransform: 'uppercase',
-    marginBottom: 6,
+  ghostBtnText: { color: GOLD, fontSize: 14, fontWeight: '800' },
+  card2: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: CARD,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
   },
-  infoValue: { fontSize: 14, color: INK },
+  card2Col: {
+    backgroundColor: CARD,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  card2Icon: { fontSize: 22, marginRight: 12 },
+  card2Label: { color: DIM, fontSize: 11, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase' },
+  card2Value: { color: INK, fontSize: 15, fontWeight: '600', marginTop: 3, lineHeight: 21 },
+  card2Arrow: { color: GOLD, fontSize: 18, fontWeight: '800', marginLeft: 8 },
+  hoursHead: { flexDirection: 'row', alignItems: 'center' },
   hoursRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 4,
-    paddingHorizontal: 6,
-    borderRadius: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    marginTop: 2,
   },
-  hoursDay: { fontSize: 13, color: DIM },
-  hoursVal: { fontSize: 13, color: INK },
-  label: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
+  hoursRowToday: { backgroundColor: 'rgba(151,206,76,0.12)' },
+  hoursDay: { fontSize: 14, color: DIM },
+  hoursVal: { fontSize: 14, color: INK },
+
+  // editor
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
+  sheet: {
+    backgroundColor: CARD,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    paddingBottom: 40,
+    maxHeight: '92%',
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  sheetTitle: { fontSize: 22, fontWeight: '800', color: INK, marginBottom: 12 },
+  editHero: { width: '100%', height: 170, borderRadius: 14, marginBottom: 10 },
+  label: { fontSize: 12, fontWeight: '700', color: DIM, marginTop: 16, marginBottom: 6, letterSpacing: 0.5 },
   input: {
-    backgroundColor: '#232d3a',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    backgroundColor: INPUT_BG,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     fontSize: 15,
     color: INK,
+    borderWidth: 1,
+    borderColor: BORDER,
   },
   imgBtn: {
     borderWidth: 1,
     borderColor: BORDER,
-    borderRadius: 10,
-    paddingVertical: 10,
+    borderRadius: 12,
+    paddingVertical: 12,
     alignItems: 'center',
     marginBottom: 4,
   },
-  imgBtnText: { color: INK, fontSize: 14, fontWeight: '500' },
-  visitedRow: { flexDirection: 'row', alignItems: 'center', marginTop: 16 },
+  imgBtnText: { color: INK, fontSize: 14, fontWeight: '600' },
+  quickRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 },
+  quickChip: {
+    borderWidth: 1,
+    borderColor: GOLD,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  quickChipText: { color: GOLD, fontSize: 12, fontWeight: '800' },
+  schedRow: { flexDirection: 'row', alignItems: 'center' },
+  schedBtn: {
+    flex: 1,
+    backgroundColor: INPUT_BG,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginRight: 8,
+  },
+  schedBtnText: { color: INK, fontSize: 14, fontWeight: '700' },
+  clearBtn: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
+  clearBtnText: { color: DIM, fontSize: 18 },
+  visitedRow: { flexDirection: 'row', alignItems: 'center', marginTop: 18 },
   checkbox: {
     width: 22,
     height: 22,
@@ -702,51 +929,50 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   checkboxDone: { backgroundColor: GOLD },
+  hoursTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 22, marginBottom: 10 },
+  sameLink: { color: GOLD, fontSize: 13, fontWeight: '800' },
+  hoursEditRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  hoursEditDay: { width: 36, fontSize: 12, color: DIM, fontWeight: '700' },
+  timeBtn: {
+    flex: 1,
+    backgroundColor: INPUT_BG,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: BORDER,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  timeBtnOff: { opacity: 0.35 },
+  timeBtnText: { color: INK, fontSize: 13, fontWeight: '700' },
+  hoursEditSep: { marginHorizontal: 6, color: DIM, fontSize: 12 },
+  hoursClosedBtn: { flexDirection: 'row', alignItems: 'center', marginLeft: 10 },
+  hoursClosedLabel: { fontSize: 11, color: DIM },
   saveBtn: {
     backgroundColor: GOLD,
-    borderRadius: 12,
-    paddingVertical: 14,
+    borderRadius: 14,
+    paddingVertical: 15,
     alignItems: 'center',
-    marginTop: 20,
+    marginTop: 22,
   },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '800' },
   deleteBtn: { paddingVertical: 12, alignItems: 'center', marginTop: 8 },
-  deleteBtnText: { color: ROSE, fontSize: 14, fontWeight: '600' },
+  deleteBtnText: { color: ROSE, fontSize: 14, fontWeight: '700' },
   cancelBtn: { paddingVertical: 10, alignItems: 'center', marginTop: 2 },
   cancelBtnText: { color: DIM, fontSize: 14 },
-  hoursEditRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  hoursEditDay: { width: 36, fontSize: 12, color: DIM, fontWeight: '600' },
-  hoursEditInput: {
-    flex: 1,
-    backgroundColor: '#232d3a',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    fontSize: 13,
-    color: INK,
-    textAlign: 'center',
-  },
-  hoursEditInputDisabled: { opacity: 0.4 },
-  hoursEditSep: { marginHorizontal: 6, color: DIM },
-  hoursClosedBtn: { flexDirection: 'row', alignItems: 'center', marginLeft: 10 },
-  hoursClosedLabel: { fontSize: 11, color: DIM, marginLeft: 4 },
+
   videoScreen: { flex: 1, backgroundColor: '#000' },
   videoCloseBtn: {
     position: 'absolute',
-    top: 44,
+    top: 40,
     right: 16,
     zIndex: 10,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(0,0,0,0.6)',
     alignItems: 'center',
     justifyContent: 'center',
+    elevation: 8,
   },
-  videoCloseText: { color: '#fff', fontSize: 18 },
+  videoCloseText: { color: '#fff', fontSize: 20, fontWeight: '700' },
 });
-

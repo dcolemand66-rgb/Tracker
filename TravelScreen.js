@@ -1202,7 +1202,7 @@ export default function TravelScreen({ trips, setTrips }) {
                 </View>
 
                 <TouchableOpacity
-                  style={[styles.saveBtn, { backgroundColor: '#232d3a' }]}
+                  style={[styles.saveBtn, { backgroundColor: '#13221d' }]}
                   onPress={() => {
                     setDetailItemId(null);
                     openItemEdit(detailItem);
@@ -1223,7 +1223,7 @@ const styles = StyleSheet.create({
   linkFormCard: { marginTop: 4, marginBottom: 12 },
   linkFormLabel: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
   linkFormInput: {
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
     borderRadius: 10,
@@ -1237,7 +1237,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     borderRadius: 10,
     overflow: 'hidden',
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
   },
@@ -1251,7 +1251,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 8,
   },
-  linkFormSaveBtnText: { color: '#1c1206', fontSize: 15, fontWeight: '700' },
+  linkFormSaveBtnText: { color: '#0a1503', fontSize: 15, fontWeight: '700' },
   modeRow: {
     flexDirection: 'row', marginHorizontal: 16, marginTop: 12, marginBottom: 2,
     backgroundColor: CARD, borderRadius: 12, borderWidth: 1, borderColor: BORDER, padding: 4,
@@ -1260,7 +1260,7 @@ const styles = StyleSheet.create({
   modeBtn: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 9 },
   modeBtnSel: { backgroundColor: GOLD },
   modeBtnText: { color: DIM, fontSize: 13, fontWeight: '700' },
-  modeBtnTextSel: { color: '#fff' },
+  modeBtnTextSel: { color: '#0a1503' },
   notesCard: {
     backgroundColor: CARD, borderRadius: 12, borderWidth: 1, borderColor: BORDER,
     padding: 14, marginTop: 14,
@@ -1274,7 +1274,7 @@ const styles = StyleSheet.create({
   },
   dayTabSel: { backgroundColor: GOLD, borderColor: GOLD },
   dayTabText: { color: DIM, fontSize: 12.5, fontWeight: '700' },
-  dayTabTextSel: { color: '#fff' },
+  dayTabTextSel: { color: '#0a1503' },
   dayCount: { color: DIM, fontSize: 12, marginTop: 10, marginBottom: 6 },
   stopRow: {
     flexDirection: 'row', alignItems: 'center', backgroundColor: CARD, borderRadius: 12,
@@ -1285,11 +1285,11 @@ const styles = StyleSheet.create({
     width: 26, height: 26, borderRadius: 13, backgroundColor: GOLD,
     alignItems: 'center', justifyContent: 'center', marginRight: 10,
   },
-  stopPinText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  stopPinText: { color: '#0a1503', fontSize: 12, fontWeight: '800' },
   stopName: { color: INK, fontSize: 14, fontWeight: '700', flexShrink: 1 },
   stopSub: { color: DIM, fontSize: 12, marginTop: 3, lineHeight: 16 },
   stopThumb: { width: 44, height: 44, borderRadius: 8, marginLeft: 10 },
-  timeBadge: { backgroundColor: 'rgba(217,164,65,0.15)', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
+  timeBadge: { backgroundColor: 'rgba(151,206,76,0.15)', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
   timeBadgeText: { color: GOLD, fontSize: 11, fontWeight: '700' },
   travelNoteRow: { paddingLeft: 22, paddingVertical: 4 },
   travelNoteText: { color: DIM, fontSize: 11.5, fontStyle: 'italic' },
@@ -1428,20 +1428,20 @@ const styles = StyleSheet.create({
   histText: { color: DIM, fontSize: 10, flex: 1 },
   miniBtn: {
     paddingHorizontal: 11, paddingVertical: 6, borderRadius: 12,
-    borderWidth: 1, borderColor: BORDER, backgroundColor: '#232d3a',
+    borderWidth: 1, borderColor: BORDER, backgroundColor: '#13221d',
   },
   miniBtnOn: { backgroundColor: GOLD, borderColor: GOLD },
   miniBtnText: { color: INK, fontSize: 11, fontWeight: '700' },
-  miniBtnTextOn: { color: '#fff' },
+  miniBtnTextOn: { color: '#0a1503' },
   fab: {
     position: 'absolute', right: 20, bottom: 90,
     width: 56, height: 56, borderRadius: 28, backgroundColor: GOLD,
     alignItems: 'center', justifyContent: 'center', elevation: 4,
   },
-  fabText: { color: '#fff', fontSize: 30, marginTop: -2 },
+  fabText: { color: '#0a1503', fontSize: 30, marginTop: -2 },
   photoPick: {
     height: 130, borderRadius: 12, borderWidth: 1, borderColor: BORDER,
-    backgroundColor: '#232d3a', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#13221d', alignItems: 'center', justifyContent: 'center',
     overflow: 'hidden', marginBottom: 4,
   },
   photoPickText: { color: GOLD, fontSize: 13, fontWeight: '700' },
@@ -1455,14 +1455,14 @@ const styles = StyleSheet.create({
   label: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
   hint: { fontSize: 11, color: DIM, marginTop: 6, lineHeight: 16 },
   input: {
-    backgroundColor: '#232d3a', borderRadius: 10, paddingHorizontal: 12,
+    backgroundColor: '#13221d', borderRadius: 10, paddingHorizontal: 12,
     paddingVertical: 10, fontSize: 15, color: INK,
   },
   saveBtn: {
     backgroundColor: GOLD, borderRadius: 12, paddingVertical: 14,
     alignItems: 'center', marginTop: 20,
   },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   deleteBtn: { paddingVertical: 12, alignItems: 'center', marginTop: 8 },
   deleteBtnText: { color: ROSE, fontSize: 14, fontWeight: '600' },
   cancelBtn: { paddingVertical: 10, alignItems: 'center', marginTop: 2 },

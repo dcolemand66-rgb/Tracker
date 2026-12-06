@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 8,
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
     alignItems: 'center',
@@ -153,7 +153,7 @@ const styles = StyleSheet.create({
   rowTitle: { color: INK, fontSize: 15, fontWeight: '700' },
   rowSub: { color: DIM, fontSize: 12, marginTop: 2 },
   badge: {
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
     borderRadius: 10,

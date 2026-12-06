@@ -215,14 +215,14 @@ const styles = StyleSheet.create({
   },
   question: { color: INK, fontSize: 19, fontWeight: '600', lineHeight: 28 },
   input: {
-    backgroundColor: '#232d3a', borderRadius: 10, paddingHorizontal: 14,
+    backgroundColor: '#13221d', borderRadius: 10, paddingHorizontal: 14,
     paddingVertical: 14, fontSize: 18, color: INK, textAlign: 'center',
   },
   checkBtn: {
     backgroundColor: GOLD, borderRadius: 12, paddingVertical: 14,
     alignItems: 'center', marginTop: 12,
   },
-  checkBtnText: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  checkBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '800' },
   option: {
     backgroundColor: CARD, borderRadius: 12, borderWidth: 1, borderColor: BORDER,
     padding: 14, marginBottom: 8,

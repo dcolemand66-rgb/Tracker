@@ -210,7 +210,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 26,
   },
-  beginBtnText: { color: '#1a1512', fontSize: 16, fontWeight: '800' },
+  beginBtnText: { color: '#0f1916', fontSize: 16, fontWeight: '800' },
   cancelBtn: { alignItems: 'center', paddingVertical: 14 },
   cancelBtnText: { color: 'rgba(255,255,255,0.7)', fontSize: 13, fontWeight: '600' },
 });

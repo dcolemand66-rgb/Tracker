@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   ScrollView,
   View,
@@ -8,9 +8,13 @@ import {
   Modal,
   StyleSheet,
   Alert,
+  Image,
+  Linking,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { shared, GOLD, ROSE, INK, DIM, CARD, BORDER } from './theme';
+import MoneyAssets, { assetMonthlyCost } from './MoneyAssets';
 
 function makeId(prefix = 'bill') {
   return prefix + Date.now() + Math.random().toString(36).slice(2, 8);
@@ -36,6 +40,89 @@ function monthlyAmount(bill) {
   return (Number(bill.amount) || 0) * f.perMonth;
 }
 
+// The Money screen is split into sections so each thing gets its own
+// space, instead of one long scroll where everything runs together.
+const SECTIONS = [
+  { key: 'overview', label: 'Overview', icon: '📊' },
+  { key: 'bills', label: 'Bills & Debts', icon: '📄', color: '#ea5a5f' },
+  { key: 'goals', label: 'Goals', icon: '🎯', color: '#97ce4c' },
+  { key: 'assets', label: 'Cars & Home', icon: '🚗', color: '#6db8f2' },
+  { key: 'wishlist', label: 'Wishlist', icon: '🛍️', color: '#a678d4' },
+];
+
+// Buylist prices are typed in as free text ("$1,299", "24.99"), so strip
+// everything but digits and the decimal point before doing maths on them.
+function priceNum(p) {
+  const n = parseFloat(String(p == null ? '' : p).replace(/[^0-9.]/g, ''));
+  return isNaN(n) ? 0 : n;
+}
+
+function Summary({ label, value, sub, color }) {
+  return (
+    <View style={[styles.summary, color ? { borderLeftColor: color } : null]}>
+      <Text style={styles.summaryLabel}>{label}</Text>
+      <Text style={styles.summaryValue}>{value}</Text>
+      {sub ? <Text style={styles.summarySub}>{sub}</Text> : null}
+    </View>
+  );
+}
+
+function SectionCard({ icon, label, value, sub, color, wide, onPress }) {
+  return (
+    <TouchableOpacity
+      style={[styles.sectionCard, wide && styles.sectionCardWide, { borderTopColor: color }]}
+      onPress={onPress}
+      activeOpacity={0.8}
+    >
+      <Text style={styles.sectionCardIcon}>{icon}</Text>
+      <Text style={styles.sectionCardLabel}>{label}</Text>
+      <Text style={styles.sectionCardValue}>{value}</Text>
+      {sub ? <Text style={styles.sectionCardSub}>{sub}</Text> : null}
+    </TouchableOpacity>
+  );
+}
+
+// What you can log under "Spent".
+const ENTRY_CATS = [
+  { id: 'food', label: 'Food', icon: '🛒' },
+  { id: 'eating', label: 'Eating out', icon: '🍔' },
+  { id: 'gas', label: 'Gas', icon: '⛽' },
+  { id: 'fun', label: 'Fun', icon: '🎮' },
+  { id: 'shop', label: 'Shopping', icon: '🛍️' },
+  { id: 'home', label: 'Home', icon: '🏠' },
+  { id: 'health', label: 'Health', icon: '💊' },
+  { id: 'other', label: 'Other', icon: '📦' },
+];
+
+function ymd(d) {
+  return (
+    d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+  );
+}
+
+function dayTitle(key) {
+  const d = new Date(key + 'T00:00:00');
+  const now = new Date();
+  const t = ymd(now);
+  now.setDate(now.getDate() - 1);
+  if (key === t) return 'Today';
+  if (key === ymd(now)) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function groupByDay(list) {
+  const sorted = [...list].sort(
+    (a, b) => (b.date || '').localeCompare(a.date || '') || (b.ts || 0) - (a.ts || 0)
+  );
+  const out = [];
+  sorted.forEach((e) => {
+    const last = out[out.length - 1];
+    if (last && last.date === e.date) last.items.push(e);
+    else out.push({ date: e.date, items: [e] });
+  });
+  return out;
+}
+
 function ordinal(d) {
   if (d === 1 || d === 21 || d === 31) return 'st';
   if (d === 2 || d === 22) return 'nd';
@@ -50,17 +137,29 @@ export default function SavingsScreen({
   setBills,
   debts,
   setDebts,
+  assets,
+  setAssets,
+  moneyLog,
+  setMoneyLog,
   monthlyIncome,
   setMonthlyIncome,
   groceries,
   buylist,
+  buylistCategories,
   trips,
 }) {
+  const [section, setSection] = useState('overview');
+  const scrollRef = useRef(null);
   const [billModalOpen, setBillModalOpen] = useState(false);
   const [editingBillId, setEditingBillId] = useState(null);
   const [billDraft, setBillDraft] = useState({ name: '', amount: '', frequency: 'monthly', dueDay: '' });
   const [incomeOpen, setIncomeOpen] = useState(false);
   const [incomeDraft, setIncomeDraft] = useState('');
+  const [entryOpen, setEntryOpen] = useState(false);
+  const [editingEntryId, setEditingEntryId] = useState(null);
+  const [entryDraft, setEntryDraft] = useState({ type: 'out', amount: '', note: '', category: 'food', date: '' });
+  const [entryDatePick, setEntryDatePick] = useState(false);
+  const [showEarlier, setShowEarlier] = useState(false);
 
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [editingGoalId, setEditingGoalId] = useState(null);
@@ -78,7 +177,38 @@ export default function SavingsScreen({
   const billsTotal = billsList.reduce((n, b) => n + monthlyAmount(b), 0);
   const goalsTotal = goals.reduce((n, g) => n + (Number(g.monthly) || 0), 0);
   const debtsTotal = debtsList.reduce((n, d) => n + (Number(d.minPayment) || 0), 0);
-  const free = income - billsTotal - goalsTotal - debtsTotal;
+  // Vehicles/home only count here when switched on, since their payment is
+  // often already listed as a bill or debt and would otherwise be doubled.
+  const assetsTotal = (assets || [])
+    .filter((a) => a.inBudget)
+    .reduce((n, a) => n + assetMonthlyCost(a), 0);
+  const free = income - billsTotal - goalsTotal - debtsTotal - assetsTotal;
+
+  // Money flow for this month: what comes in (income + anything extra you log),
+  // what goes out (the planned bills, debt payments and goals + what you log as
+  // spent), and what's left.
+  const todayKey = ymd(new Date());
+  const yesterdayDate = new Date();
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  const yesterdayKey = ymd(yesterdayDate);
+  const monthPrefix = todayKey.slice(0, 7);
+  const log = moneyLog || [];
+  const monthEntries = log.filter((e) => (e.date || '').startsWith(monthPrefix));
+  const earlierEntries = log.filter((e) => !(e.date || '').startsWith(monthPrefix));
+  const extraIn = monthEntries.filter((e) => e.type === 'in').reduce((n, e) => n + (Number(e.amount) || 0), 0);
+  const spentTotal = monthEntries.filter((e) => e.type === 'out').reduce((n, e) => n + (Number(e.amount) || 0), 0);
+  const inTotal = income + extraIn;
+  const outTotal = billsTotal + debtsTotal + goalsTotal + assetsTotal + spentTotal;
+  const left = inTotal - outTotal;
+  const thisMonthDays = groupByDay(monthEntries);
+  const earlierDays = groupByDay(earlierEntries);
+  const outRows = [
+    { label: 'Bills', icon: '📄', amount: billsTotal, color: '#e0a94b', go: 'bills' },
+    { label: 'Debt payments', icon: '💳', amount: debtsTotal, color: '#c96a3e', go: 'bills' },
+    { label: 'Goals', icon: '🎯', amount: goalsTotal, color: GOLD, go: 'goals' },
+    ...(assetsTotal > 0 ? [{ label: 'Cars & home', icon: '🚗', amount: assetsTotal, color: '#6db8f2', go: 'assets' }] : []),
+    { label: 'Spending', icon: '🧾', amount: spentTotal, color: ROSE, go: null },
+  ];
 
   // Real spending this month, pulled directly from what's already
   // tracked in Groceries/Buylist/Travel - not a separate manually-kept
@@ -241,113 +371,291 @@ export default function SavingsScreen({
 
   const sortedBills = [...billsList].sort((a, b) => monthlyAmount(b) - monthlyAmount(a));
 
+  // ---- money flow: what came in, what went out, what's left ----------------
+  function openIncome() {
+    setIncomeDraft(String(income || ''));
+    setIncomeOpen(true);
+  }
+
+  function openEntryAdd(type) {
+    setEditingEntryId(null);
+    setEntryDraft({ type, amount: '', note: '', category: 'food', date: todayKey });
+    setEntryOpen(true);
+  }
+  function openEntryEdit(e) {
+    setEditingEntryId(e.id);
+    setEntryDraft({
+      type: e.type,
+      amount: String(e.amount),
+      note: e.note || '',
+      category: e.category || 'food',
+      date: e.date || todayKey,
+    });
+    setEntryOpen(true);
+  }
+  function saveEntry() {
+    const amount = Number(entryDraft.amount) || 0;
+    if (amount <= 0) {
+      Alert.alert('Amount needed', 'Enter how much it was.');
+      return;
+    }
+    const entry = {
+      id: editingEntryId || makeId('mv'),
+      type: entryDraft.type,
+      amount,
+      note: entryDraft.note.trim(),
+      category: entryDraft.type === 'out' ? entryDraft.category : '',
+      date: entryDraft.date,
+      ts: Date.now(),
+    };
+    setMoneyLog((prev) =>
+      editingEntryId
+        ? (prev || []).map((x) => (x.id === editingEntryId ? { ...x, ...entry, ts: x.ts || entry.ts } : x))
+        : [...(prev || []), entry]
+    );
+    setEntryOpen(false);
+  }
+  function deleteEntry() {
+    Alert.alert('Delete this entry?', 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          setMoneyLog((prev) => (prev || []).filter((x) => x.id !== editingEntryId));
+          setEntryOpen(false);
+        },
+      },
+    ]);
+  }
+
+  function renderDay(day) {
+    const net = day.items.reduce((n, e) => n + (e.type === 'in' ? e.amount : -e.amount), 0);
+    return (
+      <View key={day.date} style={styles.dayBlock}>
+        <View style={styles.dayHead}>
+          <Text style={styles.dayLabel}>{dayTitle(day.date)}</Text>
+          <Text style={styles.dayNet}>
+            {net < 0 ? '-' : '+'}
+            {money(Math.abs(net))}
+          </Text>
+        </View>
+        <View style={styles.dayCard}>
+          {day.items.map((e, i) => {
+            const cat = ENTRY_CATS.find((c) => c.id === e.category);
+            const isIn = e.type === 'in';
+            return (
+              <TouchableOpacity
+                key={e.id}
+                style={[styles.entryRow, i > 0 && styles.entryDivider]}
+                onPress={() => openEntryEdit(e)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.entryIcon}>{isIn ? '💵' : cat ? cat.icon : '🧾'}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.entryNote} numberOfLines={1}>
+                    {e.note || (isIn ? 'Money in' : cat ? cat.label : 'Spent')}
+                  </Text>
+                  {e.note && !isIn && cat ? <Text style={styles.entryCat}>{cat.label}</Text> : null}
+                </View>
+                <Text style={[styles.entryAmt, { color: isIn ? '#4fb894' : ROSE }]}>
+                  {isIn ? '+' : '-'}
+                  {money(e.amount)}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+    );
+  }
+
+  function goTo(key) {
+    setSection(key);
+    if (scrollRef.current) scrollRef.current.scrollTo({ y: 0, animated: false });
+  }
+
+  const totalDebtBalance = debtsList.reduce((n, d) => n + (Number(d.balance) || 0), 0);
+  const goalsSaved = goals.reduce((n, g) => n + (Number(g.saved) || 0), 0);
+  const goalsTarget = goals.reduce((n, g) => n + (Number(g.target) || 0), 0);
+  const assetList = assets || [];
+  const assetsEquity = assetList.reduce(
+    (n, a) => n + ((Number(a.value) || 0) - (Number(a.balance) || 0)),
+    0
+  );
+  const assetsOwed = assetList.reduce((n, a) => n + (Number(a.balance) || 0), 0);
+  const assetsMonthlyAll = assetList.reduce((n, a) => n + assetMonthlyCost(a), 0);
+
+  // Wishlist = the Buylist tab. Prices are read from there, grouped by
+  // its categories, so there is nothing to keep in sync by hand.
+  const wishItems = buylist || [];
+  const wishTotal = wishItems.reduce((n, it) => n + priceNum(it.price), 0);
+  const wishUnpriced = wishItems.filter((it) => priceNum(it.price) <= 0).length;
+  const wishGroups = [
+    ...(buylistCategories || []).map((c) => ({ key: c.id, name: c.name, color: c.color, items: [] })),
+    { key: 'none', name: 'No category', color: DIM, items: [] },
+  ];
+  wishItems.forEach((it) => {
+    const g = wishGroups.find((x) => x.key === it.categoryId) || wishGroups[wishGroups.length - 1];
+    g.items.push(it);
+  });
+  const shownWishGroups = wishGroups
+    .filter((g) => g.items.length > 0)
+    .map((g) => ({
+      ...g,
+      items: [...g.items].sort((a, b) => priceNum(b.price) - priceNum(a.price)),
+      total: g.items.reduce((n, it) => n + priceNum(it.price), 0),
+    }));
+  const wishMonths = left > 0 && wishTotal > 0 ? Math.ceil(wishTotal / left) : null;
+
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={shared.container}>
+      <View style={styles.header}>
         <Text style={shared.h1}>Money</Text>
-        <Text style={shared.tagline}>Bills, goals, and what's actually left</Text>
+        <Text style={shared.tagline}>What comes in, what goes out, what's left</Text>
+      </View>
 
-        <View style={styles.heroCard}>
-          <LinearGradient
-            colors={['#1f1a15', '#0c0a08']}
-            style={StyleSheet.absoluteFill}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          />
-          <Text style={styles.heroLabel}>FREE TO ALLOCATE</Text>
-          <Text style={[styles.heroValue, free < 0 && styles.overspent]}>{money(free)}</Text>
-          {free < 0 ? (
-            <Text style={styles.warning}>
-              You're committing {money(Math.abs(free))} more than you bring in.
-              Reduce a goal contribution or cut a bill.
-            </Text>
-          ) : income > 0 && free > 0 ? (
-            <Text style={styles.suggestion}>
-              {money(free)} spare each month. Putting it toward a goal below would reach it sooner.
-            </Text>
-          ) : null}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.pillScroll}
+        contentContainerStyle={styles.pillBar}
+      >
+        {SECTIONS.map((sec) => {
+          const active = section === sec.key;
+          return (
+            <TouchableOpacity
+              key={sec.key}
+              style={[styles.pill, active && styles.pillActive]}
+              onPress={() => goTo(sec.key)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.pillIcon}>{sec.icon}</Text>
+              <Text style={[styles.pillText, active && styles.pillTextActive]}>{sec.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
 
-          {income > 0 ? (
-            <>
-              <View style={styles.splitBar}>
-                <View style={[styles.splitSeg, { flex: Math.max(billsTotal, 0), backgroundColor: ROSE }]} />
-                <View style={[styles.splitSeg, { flex: Math.max(debtsTotal, 0), backgroundColor: '#c96a3e' }]} />
-                <View style={[styles.splitSeg, { flex: Math.max(goalsTotal, 0), backgroundColor: GOLD }]} />
-                <View style={[styles.splitSeg, { flex: Math.max(free, 0), backgroundColor: '#4f9e5c' }]} />
-              </View>
-              <View style={styles.legendRow}>
-                <Text style={[styles.legend, { color: ROSE }]}>Bills</Text>
-                <Text style={[styles.legend, { color: '#c96a3e' }]}>Debt</Text>
-                <Text style={[styles.legend, { color: GOLD }]}>Goals</Text>
-                <Text style={[styles.legend, { color: '#4f9e5c' }]}>Free</Text>
-              </View>
-            </>
-          ) : null}
-        </View>
+      <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={styles.sectionBody}>
+        {section === 'overview' && (
+          <>
+            <View style={styles.flowHero}>
+              <Text style={styles.flowLabel}>LEFT THIS MONTH</Text>
+              <Text style={[styles.flowValue, left < 0 && { color: ROSE }]}>
+                {left < 0 ? '-' : ''}
+                {money(Math.abs(left))}
+              </Text>
+              {inTotal > 0 ? (
+                <>
+                  <View style={styles.flowBar}>
+                    <View
+                      style={[
+                        styles.flowBarFill,
+                        {
+                          width: Math.min(100, Math.round((outTotal / inTotal) * 100)) + '%',
+                          backgroundColor: left < 0 ? ROSE : GOLD,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text style={styles.flowSub}>
+                    {left < 0
+                      ? money(Math.abs(left)) + ' more going out than coming in'
+                      : Math.round((outTotal / inTotal) * 100) + '% of what comes in is spoken for'}
+                  </Text>
+                </>
+              ) : (
+                <Text style={styles.flowSub}>Tap "Money in" below to set your monthly income.</Text>
+              )}
+            </View>
 
-        <View style={styles.statTileRow}>
-          <TouchableOpacity
-            style={styles.statTile}
-            onPress={() => {
-              setIncomeDraft(String(income || ''));
-              setIncomeOpen(true);
-            }}
-          >
-            <Text style={styles.statTileIcon}>💰</Text>
-            <Text style={styles.statTileLabel}>Monthly Income</Text>
-            <Text style={styles.statTileValue}>{income ? money(income) : 'Tap to set'}</Text>
-          </TouchableOpacity>
-          <View style={styles.statTile}>
-            <Text style={styles.statTileIcon}>📊</Text>
-            <Text style={styles.statTileLabel}>Committed</Text>
-            <Text style={styles.statTileValue}>{money(billsTotal + debtsTotal + goalsTotal)}</Text>
-          </View>
-        </View>
-
-        <View style={shared.block}>
-          <View style={styles.breakdownRowIcon}>
-            <Text style={styles.rowIcon}>📄</Text>
-            <Text style={styles.breakdownLabel}>Bills</Text>
-            <Text style={styles.negative}>- {money(billsTotal)}</Text>
-          </View>
-          <View style={styles.breakdownRowIcon}>
-            <Text style={styles.rowIcon}>💳</Text>
-            <Text style={styles.breakdownLabel}>Debt payments</Text>
-            <Text style={styles.negative}>- {money(debtsTotal)}</Text>
-          </View>
-          <View style={styles.breakdownRowIcon}>
-            <Text style={styles.rowIcon}>🎯</Text>
-            <Text style={styles.breakdownLabel}>Goal contributions</Text>
-            <Text style={styles.negative}>- {money(goalsTotal)}</Text>
-          </View>
-        </View>
-
-        <View style={shared.block}>
-          <Text style={shared.blockTitle}>This Month's Spending</Text>
-          <Text style={{ color: DIM, fontSize: 12, marginTop: 2, marginBottom: 12 }}>
-            Pulled directly from Groceries, Buylist, and Travel - not a separate manual total.
-          </Text>
-          {spendingBreakdown.map((s) => (
-            <View key={s.label} style={{ marginBottom: 12 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 5 }}>
-                <Text style={{ fontSize: 14, marginRight: 6 }}>{s.icon}</Text>
-                <Text style={{ color: INK, fontSize: 13, flex: 1 }}>{s.label}</Text>
-                <Text style={{ color: s.color, fontSize: 13, fontWeight: '700' }}>{money(s.amount)}</Text>
-              </View>
-              <View style={{ height: 10, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
-                <View
-                  style={{
-                    height: '100%',
-                    width: `${Math.max(2, (s.amount / spendingMax) * 100)}%`,
-                    backgroundColor: s.color,
-                    borderRadius: 5,
-                  }}
-                />
+            <View style={styles.flowRow}>
+              <TouchableOpacity
+                style={[styles.flowChip, { borderColor: 'rgba(79,184,148,0.45)' }]}
+                onPress={openIncome}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.flowChipLabel}>↓ MONEY IN</Text>
+                <Text style={[styles.flowChipValue, { color: '#4fb894' }]}>{money(inTotal)}</Text>
+                <Text style={styles.flowChipSub}>
+                  {income > 0 ? 'Income ' + money(income) : 'Tap to set income'}
+                  {extraIn > 0 ? ' + ' + money(extraIn) + ' extra' : ''}
+                </Text>
+              </TouchableOpacity>
+              <View style={[styles.flowChip, { borderColor: 'rgba(234,90,95,0.45)' }]}>
+                <Text style={styles.flowChipLabel}>↑ MONEY OUT</Text>
+                <Text style={[styles.flowChipValue, { color: ROSE }]}>{money(outTotal)}</Text>
+                <Text style={styles.flowChipSub}>Bills, goals, spending</Text>
               </View>
             </View>
-          ))}
-        </View>
 
+            <Text style={styles.groupLabel}>WHERE IT GOES</Text>
+            <View style={styles.outCard}>
+              {outRows.map((r, i) => (
+                <TouchableOpacity
+                  key={r.label}
+                  style={[styles.outRow, i > 0 && styles.outRowDivider]}
+                  activeOpacity={r.go ? 0.7 : 1}
+                  onPress={r.go ? () => goTo(r.go) : undefined}
+                >
+                  <Text style={styles.outIcon}>{r.icon}</Text>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.outTop}>
+                      <Text style={styles.outLabel}>{r.label}</Text>
+                      <Text style={styles.outAmt}>{money(r.amount)}</Text>
+                    </View>
+                    <View style={styles.outBar}>
+                      <View
+                        style={[
+                          styles.outBarFill,
+                          { width: (outTotal > 0 ? Math.round((r.amount / outTotal) * 100) : 0) + '%', backgroundColor: r.color },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                  {r.go ? <Text style={styles.outArrow}>›</Text> : <View style={{ width: 14 }} />}
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <View style={styles.activityHead}>
+              <Text style={[styles.groupLabel, { marginBottom: 0 }]}>ACTIVITY</Text>
+              <TouchableOpacity style={styles.addEntryBtn} onPress={() => openEntryAdd('out')}>
+                <Text style={styles.addEntryText}>＋ Add</Text>
+              </TouchableOpacity>
+            </View>
+            {thisMonthDays.length === 0 ? (
+              <View style={styles.emptyActivity}>
+                <Text style={styles.emptyActivityText}>
+                  Nothing logged yet this month. Tap ＋ Add when you spend money or get paid and it shows up here.
+                </Text>
+              </View>
+            ) : (
+              thisMonthDays.map(renderDay)
+            )}
+            {earlierEntries.length > 0 ? (
+              <TouchableOpacity style={styles.earlierBtn} onPress={() => setShowEarlier((v) => !v)}>
+                <Text style={styles.earlierText}>
+                  {showEarlier ? 'Hide earlier months' : 'Show earlier months (' + earlierEntries.length + ')'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {showEarlier ? earlierDays.map(renderDay) : null}
+          </>
+        )}
+
+        {section === 'bills' && (
+          <>
+            <Summary
+              label="BILLS & DEBT EACH MONTH" color="#ea5a5f"
+              value={money(billsTotal + debtsTotal)}
+              sub={
+                billsList.length + (billsList.length === 1 ? ' bill' : ' bills') +
+                ' · ' + debtsList.length + (debtsList.length === 1 ? ' debt' : ' debts') +
+                (totalDebtBalance > 0 ? ' · ' + money(totalDebtBalance) + ' owed' : '')
+              }
+            />
         <View style={shared.block}>
           <View style={shared.blockHead}>
             <Text style={shared.blockTitle}>📄 Bills</Text>
@@ -402,6 +710,18 @@ export default function SavingsScreen({
           )}
         </View>
 
+          </>
+        )}
+
+        {section === 'goals' && (
+          <>
+            <Summary
+              label="SAVED SO FAR" color="#97ce4c"
+              value={money(goalsSaved)}
+              sub={goals.length
+                ? 'of ' + money(goalsTarget) + ' across ' + goals.length + (goals.length === 1 ? ' goal' : ' goals')
+                : 'no goals yet'}
+            />
         <View style={shared.block}>
           <View style={shared.blockHead}>
             <Text style={shared.blockTitle}>🎯 Goals</Text>
@@ -448,7 +768,208 @@ export default function SavingsScreen({
             })
           )}
         </View>
+          </>
+        )}
+
+        {section === 'assets' && (
+          <>
+            <Summary
+              label="EQUITY IN CARS & HOME" color="#6db8f2"
+              value={money(assetsEquity)}
+              sub={assetList.length
+                ? money(assetsOwed) + ' still owed - ' + money(assetsMonthlyAll) + '/mo to keep them'
+                : 'add a vehicle or your home to start tracking'}
+            />
+            <MoneyAssets assets={assets} setAssets={setAssets} />
+          </>
+        )}
+
+        {section === 'wishlist' && (
+          <>
+            <Summary
+              label="WISHLIST TOTAL" color="#a678d4"
+              value={money(wishTotal)}
+              sub={
+                wishItems.length
+                  ? wishItems.length + (wishItems.length === 1 ? ' item' : ' items') +
+                    (wishUnpriced ? ' - ' + wishUnpriced + ' without a price' : '') +
+                    (wishMonths ? ' - about ' + wishMonths + (wishMonths === 1 ? ' month' : ' months') +
+                      ' of your free money' : '')
+                  : 'nothing on it yet'
+              }
+            />
+            {wishItems.length === 0 ? (
+              <View style={shared.block}>
+                <Text style={styles.wishEmpty}>
+                  Items you add in the Buylist tab show up here with their prices, so you can see
+                  what your wishlist adds up to.
+                </Text>
+              </View>
+            ) : (
+              shownWishGroups.map((g) => (
+                <View key={g.key} style={shared.block}>
+                  <View style={styles.wishGroupHead}>
+                    <View style={[styles.wishDot, { backgroundColor: g.color || DIM }]} />
+                    <Text style={styles.wishGroupName}>{g.name}</Text>
+                    <Text style={styles.wishGroupTotal}>{money(g.total)}</Text>
+                  </View>
+                  {g.items.map((it) => {
+                    const price = priceNum(it.price);
+                    const months = free > 0 && price > 0 ? Math.ceil(price / free) : null;
+                    return (
+                      <TouchableOpacity
+                        key={it.id}
+                        style={styles.wishRow}
+                        activeOpacity={it.url ? 0.7 : 1}
+                        onPress={() => {
+                          if (it.url) Linking.openURL(it.url);
+                        }}
+                      >
+                        {it.image ? (
+                          <Image source={{ uri: it.image }} style={styles.wishImg} />
+                        ) : (
+                          <View style={[styles.wishImg, styles.wishImgPlaceholder]}>
+                            <Text style={styles.wishImgLetter}>
+                              {(it.title || '?').charAt(0).toUpperCase()}
+                            </Text>
+                          </View>
+                        )}
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.wishTitle} numberOfLines={2}>{it.title}</Text>
+                          {months ? (
+                            <Text style={styles.wishMeta}>
+                              {months === 1 ? 'Within one month of free money' : 'About ' + months + ' months of free money'}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <Text style={[styles.wishPrice, price <= 0 && styles.wishPriceNone]}>
+                          {price > 0 ? money(price) : 'No price'}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ))
+            )}
+            {wishItems.length > 0 ? (
+              <Text style={styles.wishHint}>Add or edit items in the Buylist tab. Tap an item to open its link.</Text>
+            ) : null}
+          </>
+        )}
       </ScrollView>
+
+      <Modal visible={entryOpen} animationType="slide" transparent onRequestClose={() => setEntryOpen(false)}>
+        <View style={styles.overlay}>
+          <View style={styles.sheet}>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <Text style={styles.sheetTitle}>{editingEntryId ? 'Edit entry' : 'Add to your money flow'}</Text>
+
+              <View style={styles.typeRow}>
+                <TouchableOpacity
+                  style={[styles.typeBtn, entryDraft.type === 'out' && styles.typeBtnOut]}
+                  onPress={() => setEntryDraft((d) => ({ ...d, type: 'out' }))}
+                >
+                  <Text style={[styles.typeBtnText, entryDraft.type === 'out' && { color: '#fff' }]}>↑ Spent</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.typeBtn, entryDraft.type === 'in' && styles.typeBtnIn]}
+                  onPress={() => setEntryDraft((d) => ({ ...d, type: 'in' }))}
+                >
+                  <Text style={[styles.typeBtnText, entryDraft.type === 'in' && { color: '#fff' }]}>↓ Money in</Text>
+                </TouchableOpacity>
+              </View>
+
+              <TextInput
+                style={styles.amountInput}
+                value={entryDraft.amount}
+                onChangeText={(v) => setEntryDraft((d) => ({ ...d, amount: v.replace(/[^0-9.]/g, '') }))}
+                placeholder="0.00"
+                placeholderTextColor="#7c7466"
+                keyboardType="decimal-pad"
+              />
+
+              <Text style={styles.label}>{entryDraft.type === 'out' ? 'What was it for?' : 'Where did it come from?'}</Text>
+              <TextInput
+                style={styles.input}
+                value={entryDraft.note}
+                onChangeText={(v) => setEntryDraft((d) => ({ ...d, note: v }))}
+                placeholder={entryDraft.type === 'out' ? 'Groceries, gas, dinner...' : 'Paycheck, refund, gift...'}
+                placeholderTextColor="#9aa5b1"
+              />
+
+              {entryDraft.type === 'out' ? (
+                <>
+                  <Text style={styles.label}>Category</Text>
+                  <View style={styles.catWrap}>
+                    {ENTRY_CATS.map((c) => (
+                      <TouchableOpacity
+                        key={c.id}
+                        style={[styles.catChip, entryDraft.category === c.id && styles.catChipOn]}
+                        onPress={() => setEntryDraft((d) => ({ ...d, category: c.id }))}
+                      >
+                        <Text style={[styles.catChipText, entryDraft.category === c.id && { color: '#0a1503' }]}>
+                          {c.icon} {c.label}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+
+              <Text style={styles.label}>When</Text>
+              <View style={styles.catWrap}>
+                <TouchableOpacity
+                  style={[styles.catChip, entryDraft.date === todayKey && styles.catChipOn]}
+                  onPress={() => setEntryDraft((d) => ({ ...d, date: todayKey }))}
+                >
+                  <Text style={[styles.catChipText, entryDraft.date === todayKey && { color: '#0a1503' }]}>Today</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.catChip, entryDraft.date === yesterdayKey && styles.catChipOn]}
+                  onPress={() => setEntryDraft((d) => ({ ...d, date: yesterdayKey }))}
+                >
+                  <Text style={[styles.catChipText, entryDraft.date === yesterdayKey && { color: '#0a1503' }]}>Yesterday</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.catChip, entryDraft.date !== todayKey && entryDraft.date !== yesterdayKey && styles.catChipOn]}
+                  onPress={() => setEntryDatePick(true)}
+                >
+                  <Text
+                    style={[
+                      styles.catChipText,
+                      entryDraft.date !== todayKey && entryDraft.date !== yesterdayKey && { color: '#0a1503' },
+                    ]}
+                  >
+                    📅 {entryDraft.date !== todayKey && entryDraft.date !== yesterdayKey ? dayTitle(entryDraft.date) : 'Pick a date'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity style={styles.saveBtn} onPress={saveEntry}>
+                <Text style={styles.saveBtnText}>{editingEntryId ? 'Save changes' : 'Add'}</Text>
+              </TouchableOpacity>
+              {editingEntryId ? (
+                <TouchableOpacity style={styles.deleteBtn} onPress={deleteEntry}>
+                  <Text style={styles.deleteBtnText}>Delete</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setEntryOpen(false)}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+        {entryDatePick ? (
+          <DateTimePicker
+            value={new Date(entryDraft.date + 'T00:00:00')}
+            mode="date"
+            onChange={(e, d) => {
+              setEntryDatePick(false);
+              if (e.type !== 'dismissed' && d) setEntryDraft((x) => ({ ...x, date: ymd(d) }));
+            }}
+          />
+        ) : null}
+      </Modal>
 
       <Modal visible={incomeOpen} animationType="slide" transparent onRequestClose={() => setIncomeOpen(false)}>
         <View style={styles.overlay}>
@@ -695,6 +1216,162 @@ export default function SavingsScreen({
 }
 
 const styles = StyleSheet.create({
+  // --- simple money flow ---
+  flowHero: {
+    backgroundColor: CARD,
+    borderRadius: 22,
+    padding: 20,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  flowLabel: { color: DIM, fontSize: 12, fontWeight: '800', letterSpacing: 1.5 },
+  flowValue: { color: '#4fb894', fontSize: 44, fontWeight: '800', marginTop: 6 },
+  flowBar: { height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden', marginTop: 14 },
+  flowBarFill: { height: '100%', borderRadius: 4 },
+  flowSub: { color: DIM, fontSize: 13, marginTop: 10, lineHeight: 18 },
+  flowRow: { flexDirection: 'row', marginBottom: 20 },
+  flowChip: {
+    flex: 1,
+    backgroundColor: CARD,
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    marginRight: 10,
+  },
+  flowChipLabel: { color: DIM, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  flowChipValue: { fontSize: 22, fontWeight: '800', marginTop: 6 },
+  flowChipSub: { color: DIM, fontSize: 11, marginTop: 4 },
+  outCard: { backgroundColor: CARD, borderRadius: 18, borderWidth: 1, borderColor: BORDER, marginBottom: 22 },
+  outRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14 },
+  outRowDivider: { borderTopWidth: 1, borderTopColor: BORDER },
+  outIcon: { fontSize: 22, width: 34 },
+  outTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 7 },
+  outLabel: { color: INK, fontSize: 15, fontWeight: '700' },
+  outAmt: { color: INK, fontSize: 15, fontWeight: '800' },
+  outBar: { height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden' },
+  outBarFill: { height: '100%', borderRadius: 3 },
+  outArrow: { color: GOLD, fontSize: 24, marginLeft: 10, marginTop: -2 },
+  activityHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  addEntryBtn: { backgroundColor: GOLD, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 8 },
+  addEntryText: { color: '#0a1503', fontSize: 14, fontWeight: '800' },
+  emptyActivity: { backgroundColor: CARD, borderRadius: 18, padding: 20, borderWidth: 1, borderColor: BORDER, borderStyle: 'dashed' },
+  emptyActivityText: { color: DIM, fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  dayBlock: { marginBottom: 14 },
+  dayHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6, paddingHorizontal: 4 },
+  dayLabel: { color: DIM, fontSize: 12, fontWeight: '800', letterSpacing: 0.5 },
+  dayNet: { color: DIM, fontSize: 12, fontWeight: '700' },
+  dayCard: { backgroundColor: CARD, borderRadius: 16, borderWidth: 1, borderColor: BORDER, overflow: 'hidden' },
+  entryRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, paddingHorizontal: 14 },
+  entryDivider: { borderTopWidth: 1, borderTopColor: BORDER },
+  entryIcon: { fontSize: 20, width: 32 },
+  entryNote: { color: INK, fontSize: 15, fontWeight: '600' },
+  entryCat: { color: DIM, fontSize: 11, marginTop: 2 },
+  entryAmt: { fontSize: 15, fontWeight: '800', marginLeft: 10 },
+  earlierBtn: { alignItems: 'center', paddingVertical: 12 },
+  earlierText: { color: GOLD, fontSize: 13, fontWeight: '800' },
+  typeRow: { flexDirection: 'row', marginBottom: 14 },
+  typeBtn: {
+    flex: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: BORDER,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginRight: 8,
+  },
+  typeBtnOut: { backgroundColor: 'rgba(234,90,95,0.85)', borderColor: ROSE },
+  typeBtnIn: { backgroundColor: 'rgba(79,158,92,0.9)', borderColor: '#4f9e5c' },
+  typeBtnText: { color: INK, fontSize: 15, fontWeight: '800' },
+  amountInput: {
+    fontSize: 40,
+    fontWeight: '800',
+    color: INK,
+    textAlign: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: BORDER,
+  },
+  catWrap: { flexDirection: 'row', flexWrap: 'wrap' },
+  catChip: {
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  catChipOn: { backgroundColor: GOLD, borderColor: GOLD },
+  catChipText: { color: INK, fontSize: 13, fontWeight: '700' },
+  header: { paddingHorizontal: 16, paddingTop: 16 },
+  pillScroll: { flexGrow: 0, flexShrink: 0 },
+  pillBar: { paddingHorizontal: 16, paddingBottom: 12, gap: 8 },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 20,
+    backgroundColor: CARD,
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  pillActive: { backgroundColor: GOLD, borderColor: GOLD },
+  pillIcon: { fontSize: 14, marginRight: 6 },
+  pillText: { color: INK, fontSize: 13, fontWeight: '600' },
+  pillTextActive: { color: '#0a1503', fontWeight: '800' },
+  sectionBody: { padding: 16, paddingTop: 6, paddingBottom: 120 },
+  groupLabel: { color: DIM, fontSize: 12, fontWeight: '700', letterSpacing: 1.5, marginBottom: 10, marginTop: 4 },
+  sectionGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 6 },
+  sectionCard: {
+    width: '48%',
+    backgroundColor: CARD,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderTopWidth: 3,
+  },
+  sectionCardWide: { width: '100%' },
+  sectionCardIcon: { fontSize: 22, marginBottom: 8 },
+  sectionCardLabel: { color: DIM, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
+  sectionCardValue: { color: INK, fontSize: 20, fontWeight: '800', marginTop: 4 },
+  sectionCardSub: { color: DIM, fontSize: 12, marginTop: 4 },
+  summary: {
+    backgroundColor: CARD,
+    borderRadius: 16,
+    padding: 18,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderLeftWidth: 5,
+    borderLeftColor: GOLD,
+  },
+  summaryLabel: { color: DIM, fontSize: 12, fontWeight: '700', letterSpacing: 1.5 },
+  summaryValue: { color: INK, fontSize: 34, fontWeight: '800', marginTop: 6 },
+  summarySub: { color: DIM, fontSize: 13, marginTop: 6, lineHeight: 18 },
+  wishGroupHead: { flexDirection: 'row', alignItems: 'center', paddingBottom: 10 },
+  wishDot: { width: 10, height: 10, borderRadius: 5, marginRight: 8 },
+  wishGroupName: { color: INK, fontSize: 15, fontWeight: '700', flex: 1 },
+  wishGroupTotal: { color: INK, fontSize: 15, fontWeight: '800' },
+  wishRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: BORDER,
+  },
+  wishImg: { width: 48, height: 48, borderRadius: 10, marginRight: 12 },
+  wishImgPlaceholder: { backgroundColor: '#13221d', alignItems: 'center', justifyContent: 'center' },
+  wishImgLetter: { color: DIM, fontSize: 18, fontWeight: '700' },
+  wishTitle: { color: INK, fontSize: 14, fontWeight: '600' },
+  wishMeta: { color: DIM, fontSize: 12, marginTop: 3 },
+  wishPrice: { color: INK, fontSize: 15, fontWeight: '800', marginLeft: 10 },
+  wishPriceNone: { color: DIM, fontSize: 12, fontWeight: '600' },
+  wishEmpty: { color: DIM, fontSize: 13, lineHeight: 19 },
+  wishHint: { color: DIM, fontSize: 12, textAlign: 'center', marginTop: 4, marginBottom: 8 },
   goalsEmpty: {
     alignItems: 'center', paddingVertical: 18, paddingHorizontal: 12,
   },
@@ -706,14 +1383,14 @@ const styles = StyleSheet.create({
   goalsEmptyBtn: {
     backgroundColor: GOLD, borderRadius: 10, paddingHorizontal: 18, paddingVertical: 10, marginTop: 14,
   },
-  goalsEmptyBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  goalsEmptyBtnText: { color: '#0a1503', fontSize: 13, fontWeight: '700' },
   heroCard: {
     borderRadius: 20,
     padding: 24,
     marginBottom: 14,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(217,164,65,0.25)',
+    borderColor: 'rgba(151,206,76,0.25)',
     overflow: 'hidden',
   },
   heroLabel: { color: DIM, fontSize: 12, fontWeight: '700', letterSpacing: 1.5 },
@@ -759,7 +1436,11 @@ const styles = StyleSheet.create({
   legend: { fontSize: 11, fontWeight: '700' },
   warning: { color: ROSE, fontSize: 13, marginTop: 12, lineHeight: 19 },
   suggestion: { color: DIM, fontSize: 13, marginTop: 12, lineHeight: 19 },
-  addLink: { color: GOLD, fontWeight: '700', fontSize: 14 },
+  addLink: {
+    color: GOLD, fontWeight: '800', fontSize: 13,
+    borderWidth: 1, borderColor: GOLD, borderRadius: 14,
+    paddingHorizontal: 12, paddingVertical: 5, overflow: 'hidden',
+  },
   billMeta: { color: DIM, fontSize: 12, marginTop: 2 },
   billMonthly: { color: INK, fontSize: 14, fontWeight: '700' },
   goalRow: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: BORDER },
@@ -787,7 +1468,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
   hint: { fontSize: 11, color: DIM, marginTop: 6, lineHeight: 16 },
   input: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -799,7 +1480,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 36,
     borderRadius: 8,
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderWidth: 1,
     borderColor: BORDER,
     alignItems: 'center',
@@ -807,19 +1488,19 @@ const styles = StyleSheet.create({
   },
   dayCellSel: { backgroundColor: GOLD, borderColor: GOLD },
   dayCellText: { color: INK, fontSize: 13, fontWeight: '600' },
-  dayCellTextSel: { color: '#fff', fontWeight: '800' },
+  dayCellTextSel: { color: '#0a1503', fontWeight: '800' },
   freqRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   freqChip: {
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 18,
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderWidth: 1,
     borderColor: BORDER,
   },
   freqChipSel: { backgroundColor: GOLD, borderColor: GOLD },
   freqChipText: { color: INK, fontSize: 13, fontWeight: '600' },
-  freqChipTextSel: { color: '#fff', fontWeight: '800' },
+  freqChipTextSel: { color: '#0a1503', fontWeight: '800' },
   saveBtn: {
     backgroundColor: GOLD,
     borderRadius: 12,
@@ -827,7 +1508,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 20,
   },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   deleteBtn: { paddingVertical: 12, alignItems: 'center', marginTop: 8 },
   deleteBtnText: { color: ROSE, fontSize: 14, fontWeight: '600' },
   cancelBtn: { paddingVertical: 10, alignItems: 'center', marginTop: 2 },

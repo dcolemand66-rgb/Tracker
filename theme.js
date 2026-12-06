@@ -1,3 +1,6 @@
+// Rick and Morty palette: portal green accent on deep-space black, lab-coat
+// white text. (GOLD is still the name of the accent token - it is just
+// portal green now, so every screen picks it up.)
 export const SWATCHES = [
   '#b8705c', '#3f8f82', '#bc9440', '#7b6ca6', '#5b7b8b',
   '#4a7ba6', '#8a9a4b', '#c2685a', '#a6873f', '#5c7a99',
@@ -12,14 +15,14 @@ export const SWATCHES = [
 // ninja UI pack) rather than invented from scratch. 35 screens pull
 // from this file, so this one change is what actually makes the whole
 // app consistent, rather than 35 separate one-off edits.
-export const GOLD = '#d9a441';
-export const BLUE = '#0c0a0a';
-export const CARD = '#1a1512';
-export const INK = '#ede6d8';
-export const DIM = '#a39a86';
+export const GOLD = '#97ce4c';
+export const BLUE = '#070d0b';
+export const CARD = '#0f1916';
+export const INK = '#e6f4ea';
+export const DIM = '#8aa699';
 export const ROSE = '#ea5a5f';
-export const BORDER = 'rgba(217,164,65,0.18)';
-export const INPUT_BG = '#1f1a15';
+export const BORDER = 'rgba(151,206,76,0.18)';
+export const INPUT_BG = '#0b1411';
 
 // Added for more visual depth without abandoning the palette above -
 // still gold/rose/ink-black at the core, just with more range to work
@@ -29,12 +32,12 @@ export const INPUT_BG = '#1f1a15';
 // (LinearGradient) instead of a single flat fill, and the glow* objects
 // are drop-in shadow styles for anything that should feel like it has
 // real presence - a primary button, an active nav item, a hero number.
-export const JADE = '#4a9a7a';
-export const JADE_LIGHT = '#7fc4a3';
-export const GOLD_LIGHT = '#f0c368';
-export const GOLD_DEEP = '#b8842e';
+export const JADE = '#2fd1b0';
+export const JADE_LIGHT = '#6fe3c1';
+export const GOLD_LIGHT = '#b9f06a';
+export const GOLD_DEEP = '#5e9a1f';
 export const GOLD_GRADIENT = [GOLD_LIGHT, GOLD, GOLD_DEEP];
-export const BORDER_STRONG = 'rgba(217,164,65,0.4)';
+export const BORDER_STRONG = 'rgba(151,206,76,0.4)';
 
 export const glowGold = {
   shadowColor: GOLD,
@@ -64,7 +67,7 @@ export const shared = {
   container: { padding: 16, paddingBottom: 100 },
   h1: {
     fontSize: 28, fontWeight: '800', color: GOLD, letterSpacing: 1,
-    fontFamily: 'serif', textShadowColor: 'rgba(217,164,65,0.45)', textShadowRadius: 10,
+    fontFamily: 'sans-serif-black', textShadowColor: 'rgba(151,206,76,0.45)', textShadowRadius: 10,
   },
   tagline: { color: DIM, marginTop: 2, marginBottom: 16 },
   block: {
@@ -111,7 +114,7 @@ export const shared = {
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
-  countBadgeText: { color: '#1c1206', fontSize: 12, fontWeight: '700' },
+  countBadgeText: { color: '#0a1503', fontSize: 12, fontWeight: '700' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

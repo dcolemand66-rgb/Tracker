@@ -29,7 +29,7 @@ export const RECIPES_THEME = {
   accent: '#c2653a',
   accentDeep: '#8a441f',
   accentSoft: 'rgba(194,101,58,0.14)',
-  fontFamily: 'serif',
+  fontFamily: 'sans-serif-black',
   icon: '🍳',
   motif: 'recipeCard',
 };
@@ -43,7 +43,7 @@ export const ROADMAPS_THEME = {
   accent: '#4a9a7a',
   accentDeep: '#2f6f57',
   accentSoft: 'rgba(74,154,122,0.14)',
-  fontFamily: 'serif',
+  fontFamily: 'sans-serif-black',
   icon: '🗺️',
   motif: 'scroll',
 };
@@ -67,7 +67,7 @@ export const CALENDAR_THEME = {
   accent: '#8b6bb0',
   accentDeep: '#5f4a80',
   accentSoft: 'rgba(139,107,176,0.14)',
-  fontFamily: 'serif',
+  fontFamily: 'sans-serif-black',
   icon: '📜',
   motif: 'almanac',
 };

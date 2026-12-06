@@ -34,18 +34,26 @@ import PriorityScreen from './PriorityScreen';
 import RecipesScreen from './RecipesScreen';
 import SavingsScreen from './SavingsScreen';
 import InformationScreen from './InformationScreen';
-import RestaurantsScreen from './RestaurantsScreen';
+import DatingScreen from './DatingScreen';
+import TasksScreen from './TasksScreen';
+import AdsScreen from './AdsScreen';
+import EarnScreen from './EarnScreen';
+import TaskBanner from './TaskBanner';
+import { taskCounts } from './taskUtils';
 import SettingsScreen from './SettingsScreen';
 import TravelScreen from './TravelScreen';
 import HabitsDetailScreen from './HabitsDetailScreen';
 import SideQuestsScreen from './SideQuestsScreen';
 import IdleonTrackerScreen from './IdleonTrackerScreen';
 import { ensureNotificationPermissions, resyncAllHabitNotifications } from './notifications';
-import { GOLD, INK, DIM, CARD, BORDER, BLUE, ROSE, glowRose } from './theme';
+import { GOLD, INK, DIM, CARD, BORDER, BLUE, ROSE, glowRose, glowGold } from './theme';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { signInToFirebaseWithGoogle, pushBackupToCloud, pullBackupFromCloud } from './firebaseSync';
 import { migrateBase64PhotosToFiles, convertBase64PhotosToFilesInPlace } from './photoMigration';
 import ErrorBoundary from './ErrorBoundary';
+import { CustomColorsContext } from './ColorChoices';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import PortalBackdrop from './PortalBackdrop';
 
 const STORAGE_KEY = 'tracker_expo_data_v12';
 
@@ -62,18 +70,24 @@ function normalizeHabits(list) {
 }
 
 const NAV_ITEMS = [
-  { key: 'tracker', label: 'Tracker', icon: '🎬' },
-  { key: 'priority', label: 'Priority', icon: '🎯' },
-  { key: 'roadmaps', label: 'Roadmaps', icon: '🚩' },
-  { key: 'buylist', label: 'Buylist', icon: '🛍️' },
-  { key: 'habits', label: 'Habits', icon: '🔥' },
-  { key: 'information', label: 'Information', icon: 'ℹ️' },
-  { key: 'savings', label: 'Money', icon: '💰' },
-  { key: 'calendar', label: 'Calendar', icon: '📅' },
-  { key: 'settings', label: 'Settings', icon: '⚙️' },
+  { key: 'tasks', label: 'Tasks', icon: 'checkbox-marked-circle-outline' },
+  { key: 'tracker', label: 'Tracker', icon: 'movie-open-outline' },
+  { key: 'priority', label: 'Priority', icon: 'target' },
+  { key: 'roadmaps', label: 'Roadmaps', icon: 'map-marker-path' },
+  { key: 'buylist', label: 'Buylist', icon: 'shopping-outline' },
+  { key: 'habits', label: 'Habits', icon: 'fire' },
+  { key: 'information', label: 'Information', icon: 'information-outline' },
+  { key: 'savings', label: 'Money', icon: 'cash-multiple' },
+  { key: 'ads', label: 'Ads', icon: 'play-box-outline' },
+  { key: 'earn', label: 'Earn', icon: 'cash-plus' },
+  { key: 'calendar', label: 'Calendar', icon: 'calendar-month-outline' },
+  { key: 'settings', label: 'Settings', icon: 'cog-outline' },
 ];
 
 const TAB_LABELS = {
+  tasks: 'Tasks',
+  ads: 'Ads',
+  earn: 'Earn',
   tracker: 'Tracker',
   priority: 'Priority',
   roadmaps: 'Roadmaps',
@@ -84,7 +98,7 @@ const TAB_LABELS = {
   recipes: 'Recipes',
   places: 'Places',
   travel: 'Traveling',
-  restaurants: 'Restaurants',
+  restaurants: 'Dating',
   settings: 'Settings',
   habits: 'Habits',
   sidequests: 'Side Quests',
@@ -153,6 +167,10 @@ function MainApp() {
   const [savingsGoals, setSavingsGoals] = useState([]);
   const [bills, setBills] = useState([]);
   const [debts, setDebts] = useState([]);
+  const [assets, setAssets] = useState([]);
+  const [moneyLog, setMoneyLog] = useState([]);
+  const [earnData, setEarnData] = useState({ sites: [], entries: [], threshold: 10, uid: '' });
+  const [adData, setAdData] = useState({ points: 0, history: [] });
   const [monthlyIncome, setMonthlyIncome] = useState(0);
   const [bodyWorkouts, setBodyWorkouts] = useState([]);
   const [bodyRoutines, setBodyRoutines] = useState([]);
@@ -245,6 +263,10 @@ function MainApp() {
       savingsGoals,
       bills,
       debts,
+      assets,
+      moneyLog,
+      earnData,
+      adData,
       monthlyIncome,
       bodyWorkouts,
       bodyRoutines,
@@ -293,6 +315,11 @@ function MainApp() {
     setTodoItems(p.todoItems || []);
     setSavingsGoals(p.savingsGoals || []);
     setBills(p.bills || []);
+    setDebts(p.debts || []);
+    setAssets(p.assets || []);
+    setMoneyLog(p.moneyLog || []);
+    setEarnData(p.earnData || { sites: [], entries: [], threshold: 10, uid: '' });
+    setAdData(p.adData || { points: 0, history: [] });
     setMonthlyIncome(p.monthlyIncome || 0);
     setBodyWorkouts(p.bodyWorkouts || []);
     setBodyRoutines(p.bodyRoutines || []);
@@ -363,6 +390,10 @@ function MainApp() {
         setSavingsGoals(saved.savingsGoals || []);
         setBills(saved.bills || []);
         setDebts(saved.debts || []);
+        setAssets(saved.assets || []);
+        setMoneyLog(saved.moneyLog || []);
+        setEarnData(saved.earnData || { sites: [], entries: [], threshold: 10, uid: '' });
+        setAdData(saved.adData || { points: 0, history: [] });
         setMonthlyIncome(saved.monthlyIncome || 0);
         setBodyWorkouts(saved.bodyWorkouts || []);
         setBodyRoutines(saved.bodyRoutines || []);
@@ -650,6 +681,10 @@ function MainApp() {
       savingsGoals,
       bills,
       debts,
+      assets,
+      moneyLog,
+      earnData,
+      adData,
       monthlyIncome,
       bodyWorkouts,
       bodyRoutines,
@@ -727,6 +762,10 @@ function MainApp() {
     savingsGoals,
     bills,
     debts,
+    assets,
+    moneyLog,
+    earnData,
+    adData,
     monthlyIncome,
     bodyWorkouts,
     bodyRoutines,
@@ -779,17 +818,46 @@ function MainApp() {
   }
 
   const activeLabel = TAB_LABELS[tab] || 'Tracker';
+  const taskCountsNow = taskCounts(todoItems);
+  const tasksDue = taskCountsNow.overdue + taskCountsNow.today;
 
   return (
+    <CustomColorsContext.Provider
+      value={{
+        colors: customColors,
+        add: (hex) => setCustomColors((prev) => ((prev || []).includes(hex) ? prev : [...(prev || []), hex])),
+      }}
+    >
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar style="light" />
+      <PortalBackdrop variant="app" />
       <View style={styles.header}>
         <TouchableOpacity onPress={openDrawer} style={styles.hamburgerBtn}>
-          <Text style={styles.hamburgerIcon}>☰</Text>
+          <MaterialCommunityIcons name="menu" size={27} color={INK} />
+          {tasksDue > 0 ? (
+            <View
+              style={{
+                position: 'absolute',
+                top: 0,
+                right: -4,
+                minWidth: 17,
+                height: 17,
+                borderRadius: 9,
+                paddingHorizontal: 4,
+                backgroundColor: taskCountsNow.overdue > 0 ? '#ea5a5f' : GOLD,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: '#0a1503', fontSize: 11, fontWeight: '900' }}>{tasksDue}</Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{activeLabel}</Text>
         <View style={{ width: 40 }} />
       </View>
+
+      <TaskBanner counts={taskCountsNow} hidden={tab === 'tasks'} onPress={() => setTab('tasks')} />
 
       {saveError ? (
         <TouchableOpacity
@@ -815,6 +883,13 @@ function MainApp() {
 
       <View style={{ flex: 1 }}>
         <ErrorBoundary key={tab} label={activeLabel} onReset={() => setTab('calendar')}>
+        {tab === 'earn' && (
+          <EarnScreen earnData={earnData} setEarnData={setEarnData} setMoneyLog={setMoneyLog} />
+        )}
+        {tab === 'ads' && <AdsScreen adData={adData} setAdData={setAdData} />}
+        {tab === 'tasks' && (
+          <TasksScreen todoItems={todoItems} setTodoItems={setTodoItems} />
+        )}
         {tab === 'calendar' && (
           <CalendarScreen
             data={data}
@@ -896,7 +971,15 @@ function MainApp() {
           />
         )}
         {tab === 'travel' && <TravelScreen trips={trips} setTrips={setTrips} />}
-        {tab === 'places' && (
+        {tab === 'places' && placesKind === 'dating' && (
+          <DatingScreen
+            datingPlaces={datingPlaces}
+            setDatingPlaces={setDatingPlaces}
+            restaurants={restaurants}
+            setRestaurants={setRestaurants}
+          />
+        )}
+        {tab === 'places' && placesKind !== 'dating' && (
           <PlacesScreen
             datingPlaces={datingPlaces}
             setDatingPlaces={setDatingPlaces}
@@ -955,7 +1038,13 @@ function MainApp() {
           />
         )}
         {tab === 'restaurants' && (
-          <RestaurantsScreen restaurants={restaurants} setRestaurants={setRestaurants} />
+          <DatingScreen
+            datingPlaces={datingPlaces}
+            setDatingPlaces={setDatingPlaces}
+            restaurants={restaurants}
+            setRestaurants={setRestaurants}
+            initialSegment="restaurants"
+          />
         )}
         {tab === 'savings' && (
           <SavingsScreen
@@ -965,10 +1054,15 @@ function MainApp() {
             setBills={setBills}
             debts={debts}
             setDebts={setDebts}
+            assets={assets}
+            setAssets={setAssets}
+            moneyLog={moneyLog}
+            setMoneyLog={setMoneyLog}
             monthlyIncome={monthlyIncome}
             setMonthlyIncome={setMonthlyIncome}
             groceries={groceries}
             buylist={buylist}
+            buylistCategories={buylistCategories}
             trips={trips}
           />
         )}
@@ -1061,18 +1155,9 @@ function MainApp() {
               { paddingTop: insets.top + 20, transform: [{ translateX: slideAnim }] },
             ]}
           >
-            <LinearGradient
-              colors={['#1a1512', '#0c0a0a', '#050403']}
-              style={StyleSheet.absoluteFill}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-            />
-            {/* Bold sun-disc motif, built as a plain shape (no image
-                asset) - the solid vermilion circle bleeding off the edge
-                is the actual recurring graphic element from the
-                reference, not a photo standing in for it. */}
-            <View style={styles.sunDisc} />
+            <PortalBackdrop variant="drawer" />
             <Text style={styles.drawerTitle}>TRACKER</Text>
+            <Text style={styles.drawerSubtitle}>DIMENSION C-137</Text>
             <View style={styles.drawerTitleRule} />
             {drawerSubmenu ? (
               <>
@@ -1080,7 +1165,7 @@ function MainApp() {
                   style={styles.drawerBackRow}
                   onPress={() => setDrawerSubmenu(null)}
                 >
-                  <Text style={styles.drawerBackText}>← Main Menu</Text>
+                  <Text style={styles.drawerBackText}>‹  Main Menu</Text>
                 </TouchableOpacity>
                 <Text style={styles.drawerSubHeader}>{TAB_LABELS[tab]}</Text>
                 {drawerSubmenu.map((item, i) => (
@@ -1105,7 +1190,11 @@ function MainApp() {
                   activeOpacity={0.75}
                 >
                   <View style={[styles.drawerIconBadge, tab === item.key && styles.drawerIconBadgeSel]}>
-                    <Text style={styles.drawerIcon}>{item.icon}</Text>
+                    <MaterialCommunityIcons
+                      name={item.icon}
+                      size={22}
+                      color={tab === item.key ? '#0a1503' : GOLD}
+                    />
                   </View>
                   <Text
                     style={[
@@ -1115,6 +1204,22 @@ function MainApp() {
                   >
                     {item.label}
                   </Text>
+                  {item.key === 'tasks' && tasksDue > 0 ? (
+                    <View
+                      style={{
+                        minWidth: 24,
+                        height: 24,
+                        borderRadius: 12,
+                        paddingHorizontal: 6,
+                        marginRight: 6,
+                        backgroundColor: taskCountsNow.overdue > 0 ? '#ea5a5f' : GOLD,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ color: '#0a1503', fontSize: 12, fontWeight: '900' }}>{tasksDue}</Text>
+                    </View>
+                  ) : null}
                   {tab === item.key ? <View style={styles.drawerSelDot} /> : null}
                 </TouchableOpacity>
               ))
@@ -1128,6 +1233,7 @@ function MainApp() {
         </View>
       </Modal>
     </SafeAreaView>
+    </CustomColorsContext.Provider>
   );
 }
 
@@ -1167,11 +1273,11 @@ const styles = StyleSheet.create({
   },
   drawer: {
     width: DRAWER_WIDTH,
-    backgroundColor: '#0c0a0a',
+    backgroundColor: '#070d0b',
     paddingHorizontal: 18,
     paddingBottom: 20,
     borderRightWidth: 1,
-    borderRightColor: 'rgba(217,164,65,0.25)',
+    borderRightColor: 'rgba(151,206,76,0.25)',
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOpacity: 0.5,
@@ -1181,21 +1287,22 @@ const styles = StyleSheet.create({
   },
   drawerTitle: {
     color: GOLD,
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 3,
-    marginBottom: 10,
-    fontFamily: 'serif',
-    textShadowColor: 'rgba(217,164,65,0.35)',
-    textShadowRadius: 8,
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: 4,
+    marginBottom: 2,
+    fontFamily: 'sans-serif-black',
+    textShadowColor: 'rgba(151,206,76,0.75)',
+    textShadowRadius: 12,
   },
+  drawerSubtitle: { color: '#8aa699', fontSize: 10, fontWeight: '700', letterSpacing: 3, marginBottom: 10 },
   drawerTitleRule: {
-    height: 2,
-    width: 42,
-    backgroundColor: ROSE,
-    borderRadius: 1,
+    height: 3,
+    width: 48,
+    backgroundColor: GOLD,
+    borderRadius: 2,
     marginBottom: 22,
-    opacity: 0.9,
+    opacity: 0.95,
   },
   sunDisc: {
     position: 'absolute',
@@ -1216,7 +1323,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     backgroundColor: 'rgba(255,255,255,0.03)',
     borderWidth: 1,
-    borderColor: 'rgba(217,164,65,0.14)',
+    borderColor: 'rgba(151,206,76,0.14)',
     shadowColor: '#000',
     shadowOpacity: 0.25,
     shadowRadius: 6,
@@ -1228,27 +1335,27 @@ const styles = StyleSheet.create({
   // gold, a red seal stamp marking what's "chosen") plus a warm
   // background tint, instead of just bolding the text.
   drawerItemSel: {
-    backgroundColor: 'rgba(217,164,65,0.14)',
+    backgroundColor: 'rgba(151,206,76,0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(217,164,65,0.55)',
+    borderColor: 'rgba(151,206,76,0.55)',
     borderLeftWidth: 4,
-    borderLeftColor: ROSE,
+    borderLeftColor: GOLD,
     paddingLeft: 9,
-    ...glowRose,
-    shadowOpacity: 0.4,
+    ...glowGold,
+    shadowOpacity: 0.5,
     elevation: 5,
   },
   drawerIconBadge: {
     width: 36, height: 36, borderRadius: 11, marginRight: 14,
     alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'rgba(217,164,65,0.08)', borderWidth: 1, borderColor: 'rgba(217,164,65,0.3)',
+    backgroundColor: 'rgba(151,206,76,0.08)', borderWidth: 1, borderColor: 'rgba(151,206,76,0.3)',
   },
-  drawerIconBadgeSel: { borderColor: ROSE, backgroundColor: 'rgba(234,90,95,0.18)' },
+  drawerIconBadgeSel: { borderColor: GOLD, backgroundColor: GOLD },
   drawerIcon: { fontSize: 17, textAlign: 'center' },
-  drawerLabel: { color: '#c7c0b5', fontSize: 16, fontWeight: '500', letterSpacing: 0.3, flex: 1 },
+  drawerLabel: { color: '#cfe3d6', fontSize: 16, fontWeight: '500', letterSpacing: 0.3, flex: 1 },
   drawerLabelSel: { color: GOLD, fontWeight: '700' },
   drawerSelDot: {
-    width: 7, height: 7, borderRadius: 3.5, backgroundColor: ROSE, marginLeft: 6,
+    width: 7, height: 7, borderRadius: 3.5, backgroundColor: GOLD, marginLeft: 6,
   },
   drawerBackRow: { paddingVertical: 10, marginBottom: 4 },
   drawerBackText: { color: GOLD, fontSize: 14, fontWeight: '700' },

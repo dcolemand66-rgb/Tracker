@@ -849,7 +849,7 @@ const styles = StyleSheet.create({
   overallMeta: { color: DIM, fontSize: 12, marginTop: 8 },
 
   nextCard: {
-    backgroundColor: 'rgba(217,164,65,0.14)',
+    backgroundColor: 'rgba(151,206,76,0.14)',
     borderRadius: 14,
     borderWidth: 1,
     borderColor: GOLD,
@@ -937,7 +937,7 @@ const styles = StyleSheet.create({
   doneText: { color: '#c2d0c4', fontSize: 13, lineHeight: 19 },
 
   noteInput: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,

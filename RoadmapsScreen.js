@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { pickCompressedImage } from './imagePicker';
 import { shared, GOLD, ROSE, INK, DIM, CARD, BORDER, SWATCHES } from './theme';
+import ColorChoices from './ColorChoices';
 import { ROADMAPS_THEME } from './pageThemes';
 import PageHeader from './PageHeader';
 import { xpForLevel, applyXPDelta, resetRoadmapProgress } from './leveling';
@@ -951,19 +952,11 @@ export default function RoadmapsScreen({
               />
 
               <Text style={styles.label}>Color</Text>
-              <View style={styles.colorRow}>
-                {ALL_COLORS.map((c) => (
-                  <TouchableOpacity
-                    key={c}
-                    style={[
-                      styles.colorDot,
-                      { backgroundColor: c },
-                      cardDraft.color === c && styles.colorDotSel,
-                    ]}
-                    onPress={() => setCardDraft((d) => ({ ...d, color: c }))}
-                  />
-                ))}
-              </View>
+              <ColorChoices
+                palette={SWATCHES}
+                value={cardDraft.color}
+                onChange={(c) => setCardDraft((d) => ({ ...d, color: c }))}
+              />
 
               <Text style={styles.label}>Linked Stats (XP goes here when you complete things)</Text>
               <View style={styles.catRow}>
@@ -1274,19 +1267,11 @@ export default function RoadmapsScreen({
                 ))}
               </View>
               <Text style={styles.label}>Color</Text>
-              <View style={styles.colorRow}>
-                {ALL_COLORS.map((c) => (
-                  <TouchableOpacity
-                    key={c}
-                    style={[
-                      styles.colorDot,
-                      { backgroundColor: c },
-                      statDraft.color === c && styles.colorDotSel,
-                    ]}
-                    onPress={() => setStatDraft((d) => ({ ...d, color: c }))}
-                  />
-                ))}
-              </View>
+              <ColorChoices
+                palette={SWATCHES}
+                value={statDraft.color}
+                onChange={(c) => setStatDraft((d) => ({ ...d, color: c }))}
+              />
 
               <TouchableOpacity style={styles.saveBtn} onPress={saveStat}>
                 <Text style={styles.saveBtnText}>
@@ -1492,19 +1477,11 @@ export default function RoadmapsScreen({
               keyboardType="numeric"
             />
             <Text style={styles.label}>Color</Text>
-            <View style={styles.colorRow}>
-              {ALL_COLORS.map((c) => (
-                <TouchableOpacity
-                  key={c}
-                  style={[
-                    styles.colorDot,
-                    { backgroundColor: c },
-                    rewardDraft.color === c && styles.colorDotSel,
-                  ]}
-                  onPress={() => setRewardDraft((d) => ({ ...d, color: c }))}
-                />
-              ))}
-            </View>
+            <ColorChoices
+              palette={SWATCHES}
+              value={rewardDraft.color}
+              onChange={(c) => setRewardDraft((d) => ({ ...d, color: c }))}
+            />
             <TouchableOpacity style={styles.saveBtn} onPress={saveReward}>
               <Text style={styles.saveBtnText}>
                 {editingRewardId ? 'Save Changes' : 'Add Reward'}
@@ -1590,7 +1567,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  fabText: { color: '#fff', fontSize: 30, fontWeight: '400', marginTop: -2 },
+  fabText: { color: '#0a1503', fontSize: 30, fontWeight: '400', marginTop: -2 },
   subHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1651,7 +1628,7 @@ const styles = StyleSheet.create({
   sheetTitle: { fontSize: 20, fontWeight: '700', color: INK, marginBottom: 12 },
   label: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
   input: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -1676,7 +1653,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     marginRight: 8,
     marginBottom: 8,
   },
@@ -1687,13 +1664,13 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     alignItems: 'center',
     justifyContent: 'center',
   },
   dayChipSel: { backgroundColor: GOLD },
   dayChipText: { fontSize: 13, fontWeight: '700', color: INK },
-  dayChipTextSel: { color: '#fff' },
+  dayChipTextSel: { color: '#0a1503' },
   saveBtn: {
     backgroundColor: GOLD,
     borderRadius: 12,
@@ -1701,7 +1678,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 20,
   },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   saveBtnAlt: {
     backgroundColor: CARD,
     borderWidth: 1,
@@ -1780,13 +1757,13 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 10,
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 8,
     marginBottom: 8,
   },
-  iconBtnSel: { backgroundColor: 'rgba(217,164,65,0.18)', borderWidth: 2, borderColor: GOLD },
+  iconBtnSel: { backgroundColor: 'rgba(151,206,76,0.18)', borderWidth: 2, borderColor: GOLD },
   manageRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1799,7 +1776,7 @@ const styles = StyleSheet.create({
   gearRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 12,
     padding: 12,
     marginBottom: 8,
@@ -1815,11 +1792,11 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   upgradeBtnDisabled: { backgroundColor: '#4a5568' },
-  upgradeBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  upgradeBtnText: { color: '#0a1503', fontSize: 12, fontWeight: '700' },
   rewardRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 12,
     padding: 12,
     marginBottom: 8,
@@ -1834,7 +1811,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   redeemBtnDisabled: { backgroundColor: '#ccc' },
-  redeemBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  redeemBtnText: { color: '#0a1503', fontSize: 12, fontWeight: '700' },
   historyRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

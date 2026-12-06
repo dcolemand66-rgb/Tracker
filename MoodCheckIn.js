@@ -14,7 +14,7 @@ export default function MoodCheckIn({ visible, habitText, onSelect, onCancel }) 
       <View style={styles.overlay}>
         <View style={styles.sheet}>
           <LinearGradient
-            colors={['#1a1512', '#0c0a0a']}
+            colors={['#0f1916', '#070d0b']}
             style={StyleSheet.absoluteFill}
           />
           <Text style={styles.title}>How's this one feeling?</Text>

@@ -461,55 +461,54 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
             </TouchableOpacity>
           </View>
 
-          {/* Quick filter chips - tap straight to a category, no sheet or
-              "Apply" step needed for the common case. The gear icon still
-              opens the fuller sheet for the "in progress / playing" refinement. */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.quickFilterRow}
-          >
-            <TouchableOpacity
-              style={[styles.quickChip, activeFilter === 'all' && styles.quickChipSel]}
-              onPress={() => {
-                setActiveFilter('all');
-                setActiveSub('all');
-              }}
-            >
-              <Text style={[styles.quickChipText, activeFilter === 'all' && styles.quickChipTextSel]}>
-                All
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.quickChip, activeFilter === 'coming_soon' && styles.quickChipSel]}
-              onPress={() => {
-                setActiveFilter('coming_soon');
-                setActiveSub('all');
-              }}
-            >
-              <Text style={[styles.quickChipText, activeFilter === 'coming_soon' && styles.quickChipTextSel]}>
-                📅 Coming Soon
-              </Text>
-            </TouchableOpacity>
-            {categories.map((c) => (
-              <TouchableOpacity
-                key={c.id}
-                style={[
-                  styles.quickChip,
-                  activeFilter === c.id && { backgroundColor: c.color, borderColor: c.color },
-                ]}
-                onPress={() => {
-                  setActiveFilter(c.id);
-                  setActiveSub('all');
-                }}
-              >
-                <Text style={[styles.quickChipText, activeFilter === c.id && styles.quickChipTextSel]}>
-                  {c.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
         </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.quickFilterScroll}
+          contentContainerStyle={styles.quickFilterRow}
+        >
+          <TouchableOpacity
+            style={[styles.quickChip, activeFilter === 'all' && styles.quickChipSel]}
+            onPress={() => {
+              setActiveFilter('all');
+              setActiveSub('all');
+            }}
+          >
+            <Text style={[styles.quickChipText, activeFilter === 'all' && styles.quickChipTextSel]}>
+              All {items.length}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.quickChip, activeFilter === 'coming_soon' && styles.quickChipSel]}
+            onPress={() => {
+              setActiveFilter('coming_soon');
+              setActiveSub('all');
+            }}
+          >
+            <Text style={[styles.quickChipText, activeFilter === 'coming_soon' && styles.quickChipTextSel]}>
+              📅 Coming Soon {items.filter((i) => i.status === 'coming_soon').length}
+            </Text>
+          </TouchableOpacity>
+          {categories.map((c) => (
+            <TouchableOpacity
+              key={c.id}
+              style={[
+                styles.quickChip,
+                activeFilter === c.id && { backgroundColor: c.color, borderColor: c.color },
+              ]}
+              onPress={() => {
+                setActiveFilter(c.id);
+                setActiveSub('all');
+              }}
+            >
+              <Text style={[styles.quickChipText, activeFilter === c.id && styles.quickChipTextSel]}>
+                {c.label} {items.filter((i) => i.category === c.id).length}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
 
         {searchOpen ? (
           <TextInput
@@ -1229,7 +1228,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  fabText: { color: '#fff', fontSize: 30, fontWeight: '400', marginTop: -2 },
+  fabText: { color: '#0a1503', fontSize: 30, fontWeight: '400', marginTop: -2 },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.4)',
@@ -1257,7 +1256,7 @@ const styles = StyleSheet.create({
   counterBig: { fontSize: 48, fontWeight: '800', color: INK, textAlign: 'center', marginTop: 8 },
   counterRow: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginVertical: 20 },
   counterBtn: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 12,
     paddingVertical: 14,
     paddingHorizontal: 20,
@@ -1265,7 +1264,7 @@ const styles = StyleSheet.create({
   counterBtnText: { fontSize: 16, fontWeight: '700', color: INK },
   label: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
   input: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -1277,7 +1276,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     marginRight: 8,
     marginBottom: 8,
   },
@@ -1305,7 +1304,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 20,
   },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   saveBtnAlt: { backgroundColor: CARD, borderWidth: 1, borderColor: GOLD, marginTop: 10 },
   saveBtnTextAlt: { color: GOLD },
   deleteBtn: { paddingVertical: 12, alignItems: 'center', marginTop: 8 },
@@ -1323,24 +1322,21 @@ const styles = StyleSheet.create({
     borderColor: BORDER,
     paddingHorizontal: 14,
     paddingTop: 14,
-    paddingBottom: 12,
-    marginBottom: 16,
+    paddingBottom: 14,
+    marginBottom: 12,
   },
-  quickFilterRow: {
-    paddingTop: 12,
-    paddingRight: 6,
-    gap: 8,
-  },
+  quickFilterScroll: { flexGrow: 0, flexShrink: 0, marginHorizontal: -16, marginBottom: 14 },
+  quickFilterRow: { paddingHorizontal: 16, gap: 8 },
   quickChip: {
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: 18,
-    backgroundColor: '#232d3a',
+    backgroundColor: CARD,
     borderWidth: 1,
     borderColor: BORDER,
   },
   quickChipSel: { backgroundColor: GOLD, borderColor: GOLD },
-  quickChipText: { color: DIM, fontSize: 13, fontWeight: '700' },
+  quickChipText: { color: '#cfe3d6', fontSize: 13, fontWeight: '700' },
   quickChipTextSel: { color: '#1a1f27' },
 
   // Known-date / Not-sure-yet toggle for Release Date.
@@ -1350,7 +1346,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 10,
     alignItems: 'center',
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderWidth: 1,
     borderColor: BORDER,
   },

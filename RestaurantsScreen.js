@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ScrollView,
   View,
@@ -9,11 +9,13 @@ import {
   Modal,
   StyleSheet,
   Alert,
-  Linking,
 } from 'react-native';
 import { pickCompressedImage } from './imagePicker';
-import { fetchProductFromUrl, fetchMenuFromUrl } from './buylistImport';
+import { fetchProductFromUrl } from './buylistImport';
 import { shared, GOLD, ROSE, INK, DIM, CARD, BORDER } from './theme';
+import PinLocation from './PinLocation';
+import DateCard from './DateCard';
+import { dishesOf, matchesLocation, filterLabel } from './placeKit';
 
 const CUISINES = [
   'American', 'Italian', 'Mexican', 'Chinese', 'Japanese', 'Thai', 'Indian',
@@ -38,23 +40,79 @@ function emptyRestaurantDraft() {
     rating: 0,
     priceTier: '$$',
     notes: '',
+    lat: null,
+    lng: null,
   };
 }
 
-function emptyItemDraft() {
+function emptyDishDraft() {
   return { name: '', description: '', price: '', image: null };
 }
 
-export default function RestaurantsScreen({ restaurants, setRestaurants }) {
+// Restaurants are just the place and the dishes - what you ordered, what you
+// liked, what you want to try. (The old full menu with categories and menu
+// import is gone; anything saved in it now shows up as dishes.)
+//
+// Extra props the combined Dating screen passes in:
+//   openId       show this restaurant's card (flipped) in a pop-up
+//   editId       open this restaurant's editor
+//   dishTarget   { id, dishId?, add? } open that restaurant's dish editor
+//   locationFilter  { state, city } only show restaurants there
+export default function RestaurantsScreen({
+  restaurants,
+  setRestaurants,
+  myLocation,
+  hideTitle,
+  openId,
+  onOpened,
+  editId,
+  dishTarget,
+  locationFilter,
+}) {
   const list = restaurants || [];
-  const [detailId, setDetailId] = useState(null);
-  const detail = list.find((r) => r.id === detailId) || null;
+  const shown = list.filter((r) => matchesLocation('restaurant', r, locationFilter));
 
+  const [previewId, setPreviewId] = useState(null);
   const [restaurantModalOpen, setRestaurantModalOpen] = useState(false);
   const [editingRestaurantId, setEditingRestaurantId] = useState(null);
   const [restaurantDraft, setRestaurantDraft] = useState(emptyRestaurantDraft());
   const [fetchLoading, setFetchLoading] = useState(false);
   const [fetchError, setFetchError] = useState('');
+
+  const [dishModalOpen, setDishModalOpen] = useState(false);
+  const [dishRestId, setDishRestId] = useState(null);
+  const [editingDishId, setEditingDishId] = useState(null);
+  const [dishDraft, setDishDraft] = useState(emptyDishDraft());
+
+  // Requests from the Dating screen (map "Open", "Edit" on an All-tab card...)
+  useEffect(() => {
+    if (openId) {
+      setPreviewId(openId);
+      if (onOpened) onOpened();
+    }
+  }, [openId, onOpened]);
+
+  useEffect(() => {
+    if (editId) {
+      const r = list.find((x) => x.id === editId);
+      if (r) openEditRestaurant(r);
+      if (onOpened) onOpened();
+    }
+  }, [editId]);
+
+  useEffect(() => {
+    if (dishTarget && dishTarget.id) {
+      const r = list.find((x) => x.id === dishTarget.id);
+      if (r) {
+        if (dishTarget.add) openAddDish(r);
+        else {
+          const d = dishesOf(r).find((x) => x.id === dishTarget.dishId);
+          if (d) openEditDish(r, d);
+        }
+      }
+      if (onOpened) onOpened();
+    }
+  }, [dishTarget]);
 
   async function autoFillFromWebsite() {
     const url = restaurantDraft.website.trim();
@@ -65,10 +123,8 @@ export default function RestaurantsScreen({ restaurants, setRestaurants }) {
     setFetchLoading(true);
     setFetchError('');
     try {
-      // Same fetch used for Buylist product links - most restaurant
-      // homepages carry the same og:title/og:image metadata a product
-      // page does, so this reuses that instead of a near-duplicate
-      // function. Price isn't relevant here, so only name/image are used.
+      // Same fetch used for Buylist product links - most restaurant homepages
+      // carry the same og:title/og:image metadata a product page does.
       const result = await fetchProductFromUrl(url);
       setRestaurantDraft((d) => ({
         ...d,
@@ -81,84 +137,6 @@ export default function RestaurantsScreen({ restaurants, setRestaurants }) {
       setFetchLoading(false);
     }
   }
-
-  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
-  const [menuImportModalOpen, setMenuImportModalOpen] = useState(false);
-  const [menuImportUrl, setMenuImportUrl] = useState('');
-  const [menuImportLoading, setMenuImportLoading] = useState(false);
-  const [menuImportError, setMenuImportError] = useState('');
-  const [menuImportResult, setMenuImportResult] = useState(null);
-  const [menuImportChecked, setMenuImportChecked] = useState({});
-
-  function openMenuImport() {
-    setMenuImportUrl('');
-    setMenuImportError('');
-    setMenuImportResult(null);
-    setMenuImportChecked({});
-    setMenuImportModalOpen(true);
-  }
-
-  async function runMenuImport() {
-    const url = menuImportUrl.trim();
-    if (!url) {
-      Alert.alert('Link required', "Paste the restaurant's menu page link first.");
-      return;
-    }
-    setMenuImportLoading(true);
-    setMenuImportError('');
-    setMenuImportResult(null);
-    try {
-      const categories = await fetchMenuFromUrl(url);
-      setMenuImportResult(categories);
-      // Everything starts checked - reviewing is about unchecking what
-      // you don't want, not having to opt every single item back in.
-      const checked = {};
-      categories.forEach((cat, ci) =>
-        cat.items.forEach((_, ii) => {
-          checked[`${ci}-${ii}`] = true;
-        })
-      );
-      setMenuImportChecked(checked);
-    } catch (e) {
-      setMenuImportError(e && e.message ? e.message : 'Could not import that menu.');
-    } finally {
-      setMenuImportLoading(false);
-    }
-  }
-
-  function confirmMenuImport() {
-    if (!menuImportResult) return;
-    const newCategories = menuImportResult
-      .map((cat, ci) => {
-        const items = cat.items
-          .filter((_, ii) => menuImportChecked[`${ci}-${ii}`])
-          .map((it) => ({
-            id: makeId('item'),
-            name: it.name,
-            description: it.description || '',
-            price: it.price,
-            image: null,
-          }));
-        return { id: makeId('cat'), name: cat.name, items };
-      })
-      .filter((cat) => cat.items.length > 0);
-
-    if (newCategories.length === 0) {
-      Alert.alert('Nothing selected', 'Check at least one item to import it.');
-      return;
-    }
-
-    setRestaurants((prev) =>
-      prev.map((r) => (r.id === detailId ? { ...r, menu: [...(r.menu || []), ...newCategories] } : r))
-    );
-    setMenuImportModalOpen(false);
-  }
-  const [categoryDraft, setCategoryDraft] = useState('');
-
-  const [itemModalOpen, setItemModalOpen] = useState(false);
-  const [editingItemCategoryId, setEditingItemCategoryId] = useState(null);
-  const [editingItemId, setEditingItemId] = useState(null);
-  const [itemDraft, setItemDraft] = useState(emptyItemDraft());
 
   function openAddRestaurant() {
     setEditingRestaurantId(null);
@@ -179,6 +157,8 @@ export default function RestaurantsScreen({ restaurants, setRestaurants }) {
       rating: r.rating || 0,
       priceTier: r.priceTier || '$$',
       notes: r.notes || '',
+      lat: typeof r.lat === 'number' ? r.lat : null,
+      lng: typeof r.lng === 'number' ? r.lng : null,
     });
     setFetchError('');
     setRestaurantModalOpen(true);
@@ -206,398 +186,106 @@ export default function RestaurantsScreen({ restaurants, setRestaurants }) {
     } else {
       setRestaurants((prev) => [
         ...(prev || []),
-        { id: makeId('rest'), ...restaurantDraft, name, menu: [], addedAt: Date.now() },
+        { id: makeId('rest'), ...restaurantDraft, name, dishes: [], addedAt: Date.now() },
       ]);
     }
     setRestaurantModalOpen(false);
   }
   function deleteRestaurant(id) {
-    Alert.alert('Delete restaurant?', 'This removes its whole menu too. This cannot be undone.', [
+    Alert.alert('Delete restaurant?', 'This removes its dishes too. This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
           setRestaurants((prev) => prev.filter((r) => r.id !== id));
-          setDetailId(null);
+          setRestaurantModalOpen(false);
+          setPreviewId(null);
         },
       },
     ]);
   }
 
-  function openAddCategory() {
-    setCategoryDraft('');
-    setCategoryModalOpen(true);
-  }
-  function saveCategory() {
-    const name = categoryDraft.trim();
-    if (!name) {
-      Alert.alert('Name required', 'e.g. Appetizers, Entrees, Desserts, Drinks...');
-      return;
-    }
+  // ---- dishes ----
+  function updateDishes(restId, fn) {
     setRestaurants((prev) =>
-      prev.map((r) =>
-        r.id === detailId
-          ? { ...r, menu: [...(r.menu || []), { id: makeId('cat'), name, items: [] }] }
-          : r
-      )
+      (prev || []).map((r) => (r.id === restId ? { ...r, dishes: fn(dishesOf(r)) } : r))
     );
-    setCategoryModalOpen(false);
   }
-  function deleteCategory(categoryId) {
-    Alert.alert('Delete this category?', 'This removes every item in it. This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          setRestaurants((prev) =>
-            prev.map((r) =>
-              r.id === detailId ? { ...r, menu: (r.menu || []).filter((c) => c.id !== categoryId) } : r
-            )
-          );
-        },
-      },
-    ]);
+  function openAddDish(r) {
+    setDishRestId(r.id);
+    setEditingDishId(null);
+    setDishDraft(emptyDishDraft());
+    setDishModalOpen(true);
   }
-
-  function openAddItem(categoryId) {
-    setEditingItemCategoryId(categoryId);
-    setEditingItemId(null);
-    setItemDraft(emptyItemDraft());
-    setItemModalOpen(true);
-  }
-  function openEditItem(categoryId, item) {
-    setEditingItemCategoryId(categoryId);
-    setEditingItemId(item.id);
-    setItemDraft({
-      name: item.name || '',
-      description: item.description || '',
-      price: item.price != null ? String(item.price) : '',
-      image: item.image || null,
+  function openEditDish(r, d) {
+    setDishRestId(r.id);
+    setEditingDishId(d.id);
+    setDishDraft({
+      name: d.name || '',
+      description: d.description || '',
+      price: d.price != null ? String(d.price) : '',
+      image: d.image || null,
     });
-    setItemModalOpen(true);
+    setDishModalOpen(true);
   }
-  async function pickItemImage() {
+  async function pickDishImage() {
     const result = await pickCompressedImage();
     if (result.error === 'permission') {
       Alert.alert('Permission needed', 'Photo library access is required.');
       return;
     }
     if (result.uri) {
-      setItemDraft((d) => ({ ...d, image: result.uri }));
+      setDishDraft((d) => ({ ...d, image: result.uri }));
     }
   }
-  function saveItem() {
-    const name = itemDraft.name.trim();
+  function saveDish() {
+    const name = dishDraft.name.trim();
     if (!name) {
-      Alert.alert('Name required', 'Give this menu item a name.');
+      Alert.alert('Name required', 'What is the dish called?');
       return;
     }
-    const price = itemDraft.price.trim() === '' ? null : parseFloat(itemDraft.price);
-    setRestaurants((prev) =>
-      prev.map((r) => {
-        if (r.id !== detailId) return r;
-        return {
-          ...r,
-          menu: (r.menu || []).map((c) => {
-            if (c.id !== editingItemCategoryId) return c;
-            if (editingItemId) {
-              return {
-                ...c,
-                items: c.items.map((it) =>
-                  it.id === editingItemId
-                    ? { ...it, name, description: itemDraft.description.trim(), price, image: itemDraft.image }
-                    : it
-                ),
-              };
-            }
-            return {
-              ...c,
-              items: [
-                ...(c.items || []),
-                { id: makeId('item'), name, description: itemDraft.description.trim(), price, image: itemDraft.image },
-              ],
-            };
-          }),
-        };
-      })
+    const price = dishDraft.price.trim() === '' ? null : parseFloat(dishDraft.price);
+    const fields = { name, description: dishDraft.description.trim(), price, image: dishDraft.image };
+    updateDishes(dishRestId, (ds) =>
+      editingDishId
+        ? ds.map((d) => (d.id === editingDishId ? { ...d, ...fields } : d))
+        : [...ds, { id: makeId('dish'), favorite: true, ...fields }]
     );
-    setItemModalOpen(false);
+    setDishModalOpen(false);
   }
-  function deleteItem(categoryId, itemId) {
-    Alert.alert('Delete this item?', 'This cannot be undone.', [
+  function deleteDish() {
+    Alert.alert('Delete this dish?', 'This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
-          setRestaurants((prev) =>
-            prev.map((r) =>
-              r.id !== detailId
-                ? r
-                : {
-                    ...r,
-                    menu: (r.menu || []).map((c) =>
-                      c.id === categoryId ? { ...c, items: c.items.filter((it) => it.id !== itemId) } : c
-                    ),
-                  }
-            )
-          );
+          updateDishes(dishRestId, (ds) => ds.filter((d) => d.id !== editingDishId));
+          setDishModalOpen(false);
         },
       },
     ]);
   }
-
-  function toggleFavoriteItem(categoryId, itemId) {
-    setRestaurants((prev) =>
-      prev.map((r) =>
-        r.id !== detailId
-          ? r
-          : {
-              ...r,
-              menu: (r.menu || []).map((c) =>
-                c.id !== categoryId
-                  ? c
-                  : {
-                      ...c,
-                      items: c.items.map((it) =>
-                        it.id === itemId ? { ...it, favorite: !it.favorite } : it
-                      ),
-                    }
-              ),
-            }
-      )
-    );
+  function toggleFavorite(r, d) {
+    updateDishes(r.id, (ds) => ds.map((x) => (x.id === d.id ? { ...x, favorite: !x.favorite } : x)));
   }
 
-  // --- Detail view: one restaurant, its info, and its full menu ---
-  if (detail) {
+  function renderCard(r, extra) {
     return (
-      <View style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={shared.container}>
-          <TouchableOpacity onPress={() => setDetailId(null)} style={{ marginBottom: 8 }}>
-            <Text style={{ color: GOLD, fontSize: 15, fontWeight: '700' }}>‹ All Restaurants</Text>
-          </TouchableOpacity>
-
-          {detail.image ? (
-            <Image source={{ uri: detail.image }} style={styles.detailImage} />
-          ) : null}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <Text style={[shared.h1, { flex: 1 }]}>{detail.name}</Text>
-            <TouchableOpacity onPress={() => openEditRestaurant(detail)}>
-              <Text style={{ color: GOLD, fontSize: 13, fontWeight: '700' }}>Edit</Text>
-            </TouchableOpacity>
-          </View>
-          <Text style={{ color: DIM, fontSize: 13, marginBottom: 10 }}>
-            {detail.cuisine} · {detail.priceTier}
-            {detail.rating > 0 ? ` · ${'★'.repeat(detail.rating)}${'☆'.repeat(5 - detail.rating)}` : ''}
-          </Text>
-
-          {detail.address || detail.phone || detail.website ? (
-            <View style={styles.actionRow}>
-              {detail.address ? (
-                <TouchableOpacity
-                  style={styles.actionBtn}
-                  onPress={() => Linking.openURL(`https://maps.google.com/?q=${encodeURIComponent(detail.address)}`)}
-                >
-                  <Text style={styles.actionIcon}>📍</Text>
-                  <Text style={styles.actionLabel}>Directions</Text>
-                </TouchableOpacity>
-              ) : null}
-              {detail.phone ? (
-                <TouchableOpacity style={styles.actionBtn} onPress={() => Linking.openURL(`tel:${detail.phone}`)}>
-                  <Text style={styles.actionIcon}>📞</Text>
-                  <Text style={styles.actionLabel}>Call</Text>
-                </TouchableOpacity>
-              ) : null}
-              {detail.website ? (
-                <TouchableOpacity style={styles.actionBtn} onPress={() => Linking.openURL(detail.website)}>
-                  <Text style={styles.actionIcon}>🔗</Text>
-                  <Text style={styles.actionLabel}>Website</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          ) : null}
-
-          <View style={shared.block}>
-            {detail.address ? (
-              <View style={styles.infoRow}>
-                <Text style={styles.infoIcon}>📍</Text>
-                <Text style={styles.infoText}>{detail.address}</Text>
-              </View>
-            ) : null}
-            {detail.hours ? (
-              <View style={styles.infoRow}>
-                <Text style={styles.infoIcon}>🕒</Text>
-                <Text style={styles.infoText}>{detail.hours}</Text>
-              </View>
-            ) : null}
-            {detail.notes ? (
-              <View style={styles.infoRow}>
-                <Text style={styles.infoIcon}>📝</Text>
-                <Text style={styles.infoText}>{detail.notes}</Text>
-              </View>
-            ) : null}
-          </View>
-
-          {(() => {
-            const favorites = [];
-            (detail.menu || []).forEach((c) =>
-              (c.items || []).forEach((it) => {
-                if (it.favorite) favorites.push(it);
-              })
-            );
-            if (favorites.length === 0) return null;
-            return (
-              <View style={[shared.block, { borderColor: 'rgba(217,164,65,0.35)' }]}>
-                <Text style={shared.blockTitle}>★ Favorites</Text>
-                {favorites.map((item) => (
-                  <View key={item.id} style={shared.row}>
-                    {item.image ? <Image source={{ uri: item.image }} style={shared.thumb44} /> : null}
-                    <View style={{ flex: 1, marginLeft: item.image ? 10 : 0 }}>
-                      <Text style={shared.rowName}>{item.name}</Text>
-                    </View>
-                    {item.price != null ? (
-                      <Text style={shared.rowRight}>${Number(item.price).toFixed(2)}</Text>
-                    ) : null}
-                  </View>
-                ))}
-              </View>
-            );
-          })()}
-
-          <View style={shared.blockHead}>
-            <Text style={shared.blockTitle}>🍽️ Menu</Text>
-            <View style={{ flexDirection: 'row', gap: 14 }}>
-              <TouchableOpacity onPress={openMenuImport}>
-                <Text style={styles.addLink}>🔗 Import from Link</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={openAddCategory}>
-                <Text style={styles.addLink}>+ Category</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {(detail.menu || []).length === 0 ? (
-            <Text style={shared.tagline}>No menu categories yet — add one to start building the menu.</Text>
-          ) : (
-            (detail.menu || []).map((cat) => (
-              <View key={cat.id} style={shared.block}>
-                <View style={shared.blockHead}>
-                  <Text style={shared.blockTitle}>{cat.name}</Text>
-                  <View style={{ flexDirection: 'row', gap: 14 }}>
-                    <TouchableOpacity onPress={() => openAddItem(cat.id)}>
-                      <Text style={styles.addLink}>+ Item</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => deleteCategory(cat.id)}>
-                      <Text style={{ color: ROSE, fontSize: 13, fontWeight: '700' }}>Delete</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-                {(cat.items || []).length === 0 ? (
-                  <Text style={shared.tagline}>Nothing in this category yet.</Text>
-                ) : (
-                  cat.items.map((item) => (
-                    <TouchableOpacity
-                      key={item.id}
-                      style={shared.row}
-                      onPress={() => openEditItem(cat.id, item)}
-                      onLongPress={() => deleteItem(cat.id, item.id)}
-                    >
-                      <TouchableOpacity
-                        onPress={() => toggleFavoriteItem(cat.id, item.id)}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        style={{ marginRight: 8 }}
-                      >
-                        <Text style={{ fontSize: 18, color: item.favorite ? GOLD : '#3a3226' }}>
-                          {item.favorite ? '★' : '☆'}
-                        </Text>
-                      </TouchableOpacity>
-                      {item.image ? (
-                        <Image source={{ uri: item.image }} style={shared.thumb44} />
-                      ) : null}
-                      <View style={{ flex: 1, marginLeft: item.image ? 10 : 0 }}>
-                        <Text style={shared.rowName}>{item.name}</Text>
-                        {item.description ? (
-                          <Text style={{ color: DIM, fontSize: 12, marginTop: 2 }}>{item.description}</Text>
-                        ) : null}
-                      </View>
-                      {item.price != null ? (
-                        <Text style={shared.rowRight}>${Number(item.price).toFixed(2)}</Text>
-                      ) : null}
-                    </TouchableOpacity>
-                  ))
-                )}
-              </View>
-            ))
-          )}
-
-          <TouchableOpacity style={styles.deleteRestaurantBtn} onPress={() => deleteRestaurant(detail.id)}>
-            <Text style={styles.deleteRestaurantText}>Delete Restaurant</Text>
-          </TouchableOpacity>
-        </ScrollView>
-
-        {renderCategoryModal()}
-        {renderItemModal()}
-        {renderRestaurantModal()}
-        {renderMenuImportModal()}
-      </View>
+      <DateCard
+        key={r.id}
+        kind="restaurant"
+        item={r}
+        myLocation={myLocation}
+        onEdit={openEditRestaurant}
+        onAddDish={openAddDish}
+        onEditDish={openEditDish}
+        onToggleFavorite={toggleFavorite}
+        {...extra}
+      />
     );
   }
-
-  // --- List view: every restaurant, tap to open ---
-  return (
-    <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={shared.container}>
-        <View style={shared.blockHead}>
-          <Text style={shared.h1}>Restaurants</Text>
-        </View>
-        <Text style={shared.tagline}>Your own restaurant list — menus, prices, notes, all in one place.</Text>
-
-        {list.length === 0 ? (
-          <View style={shared.block}>
-            <Text style={shared.tagline}>Nothing saved yet. Tap + to add your first restaurant.</Text>
-          </View>
-        ) : (
-          list.map((r) => (
-            <TouchableOpacity key={r.id} style={styles.restaurantCard} onPress={() => setDetailId(r.id)}>
-              {r.image ? (
-                <Image source={{ uri: r.image }} style={styles.cardCoverImage} />
-              ) : (
-                <View style={[styles.cardCoverImage, styles.cardImagePlaceholder]}>
-                  <Text style={{ fontSize: 36 }}>🍽️</Text>
-                </View>
-              )}
-              <View style={styles.cardPriceBadge}>
-                <Text style={styles.cardPriceBadgeText}>{r.priceTier}</Text>
-              </View>
-              <View style={styles.cardInfo}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <Text style={styles.cardName}>{r.name}</Text>
-                  {r.rating > 0 ? (
-                    <Text style={styles.cardRating}>
-                      ★ {r.rating}<Text style={{ color: DIM }}>/5</Text>
-                    </Text>
-                  ) : null}
-                </View>
-                <Text style={styles.cardMeta}>{r.cuisine}</Text>
-                {r.address ? (
-                  <Text style={styles.cardAddress} numberOfLines={1}>📍 {r.address}</Text>
-                ) : null}
-              </View>
-            </TouchableOpacity>
-          ))
-        )}
-      </ScrollView>
-
-      <TouchableOpacity style={styles.fab} onPress={openAddRestaurant}>
-        <Text style={styles.fabText}>+</Text>
-      </TouchableOpacity>
-
-      {renderRestaurantModal()}
-    </View>
-  );
 
   function renderRestaurantModal() {
     return (
@@ -701,6 +389,18 @@ export default function RestaurantsScreen({ restaurants, setRestaurants }) {
                 placeholder="Address"
                 placeholderTextColor="#9aa5b1"
               />
+              <PinLocation
+                value={restaurantDraft}
+                address={restaurantDraft.address}
+                onChange={(p) =>
+                  setRestaurantDraft((d) => ({
+                    ...d,
+                    lat: p.lat,
+                    lng: p.lng,
+                    address: !d.address && p.foundAddress ? p.foundAddress : d.address,
+                  }))
+                }
+              />
 
               <Text style={styles.label}>Phone (optional)</Text>
               <TextInput
@@ -734,6 +434,14 @@ export default function RestaurantsScreen({ restaurants, setRestaurants }) {
               <TouchableOpacity style={styles.saveBtn} onPress={saveRestaurant}>
                 <Text style={styles.saveBtnText}>{editingRestaurantId ? 'Save Changes' : 'Add Restaurant'}</Text>
               </TouchableOpacity>
+              {editingRestaurantId ? (
+                <TouchableOpacity
+                  style={styles.deleteRestaurantBtn}
+                  onPress={() => deleteRestaurant(editingRestaurantId)}
+                >
+                  <Text style={styles.deleteRestaurantText}>Delete Restaurant</Text>
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity style={styles.cancelBtn} onPress={() => setRestaurantModalOpen(false)}>
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
@@ -744,161 +452,37 @@ export default function RestaurantsScreen({ restaurants, setRestaurants }) {
     );
   }
 
-  function renderCategoryModal() {
+  function renderDishModal() {
     return (
-      <Modal
-        visible={categoryModalOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setCategoryModalOpen(false)}
-      >
-        <View style={styles.overlay}>
-          <View style={styles.sheet}>
-            <Text style={styles.sheetTitle}>New Menu Category</Text>
-            <Text style={styles.label}>Name</Text>
-            <TextInput
-              style={styles.input}
-              value={categoryDraft}
-              onChangeText={setCategoryDraft}
-              placeholder="e.g. Appetizers, Entrees, Drinks"
-              placeholderTextColor="#9aa5b1"
-              autoFocus
-            />
-            <TouchableOpacity style={styles.saveBtn} onPress={saveCategory}>
-              <Text style={styles.saveBtnText}>Add Category</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.cancelBtn} onPress={() => setCategoryModalOpen(false)}>
-              <Text style={styles.cancelBtnText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-    );
-  }
-
-  function renderMenuImportModal() {
-    return (
-      <Modal
-        visible={menuImportModalOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setMenuImportModalOpen(false)}
-      >
+      <Modal visible={dishModalOpen} animationType="slide" transparent onRequestClose={() => setDishModalOpen(false)}>
         <View style={styles.overlay}>
           <View style={styles.sheet}>
             <ScrollView keyboardShouldPersistTaps="handled">
-              <Text style={styles.sheetTitle}>Import Menu from Link</Text>
-              <Text style={{ color: DIM, fontSize: 12, marginBottom: 12 }}>
-                Paste the restaurant's menu page. This only works on sites that publish a real
-                structured menu (schema.org) - most don't, so this won't work everywhere. Nothing
-                gets added until you review and confirm below.
-              </Text>
+              <Text style={styles.sheetTitle}>{editingDishId ? 'Edit Dish' : 'Add Dish'}</Text>
 
-              <TextInput
-                style={styles.input}
-                value={menuImportUrl}
-                onChangeText={setMenuImportUrl}
-                placeholder="https://restaurant.com/menu"
-                placeholderTextColor="#9aa5b1"
-                autoCapitalize="none"
-              />
-              <TouchableOpacity
-                style={[styles.saveBtn, { marginTop: 10 }]}
-                onPress={runMenuImport}
-                disabled={menuImportLoading}
-              >
-                <Text style={styles.saveBtnText}>{menuImportLoading ? 'Checking...' : 'Check Link'}</Text>
-              </TouchableOpacity>
-              {menuImportError ? (
-                <Text style={{ color: ROSE, fontSize: 13, marginTop: 10 }}>{menuImportError}</Text>
-              ) : null}
-
-              {menuImportResult ? (
-                <>
-                  <View style={{ height: 1, backgroundColor: BORDER, marginVertical: 16 }} />
-                  <Text style={styles.label}>Review what to import</Text>
-                  {menuImportResult.map((cat, ci) => (
-                    <View key={ci} style={{ marginBottom: 14 }}>
-                      <Text style={{ color: GOLD, fontSize: 14, fontWeight: '700', marginBottom: 6 }}>
-                        {cat.name}
-                      </Text>
-                      {cat.items.map((it, ii) => {
-                        const key = `${ci}-${ii}`;
-                        const checked = !!menuImportChecked[key];
-                        return (
-                          <TouchableOpacity
-                            key={key}
-                            style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6 }}
-                            onPress={() =>
-                              setMenuImportChecked((prev) => ({ ...prev, [key]: !prev[key] }))
-                            }
-                          >
-                            <Text style={{ fontSize: 18, color: checked ? GOLD : '#3a3226', marginRight: 10 }}>
-                              {checked ? '☑' : '☐'}
-                            </Text>
-                            <View style={{ flex: 1 }}>
-                              <Text style={{ color: INK, fontSize: 14 }}>{it.name}</Text>
-                              {it.description ? (
-                                <Text style={{ color: DIM, fontSize: 11, marginTop: 1 }}>{it.description}</Text>
-                              ) : null}
-                            </View>
-                            {it.price != null ? (
-                              <Text style={{ color: GOLD, fontSize: 13, fontWeight: '700' }}>
-                                ${Number(it.price).toFixed(2)}
-                              </Text>
-                            ) : null}
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  ))}
-                  <TouchableOpacity style={styles.saveBtn} onPress={confirmMenuImport}>
-                    <Text style={styles.saveBtnText}>Add Checked Items</Text>
-                  </TouchableOpacity>
-                </>
-              ) : null}
-
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setMenuImportModalOpen(false)}>
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-    );
-  }
-
-  function renderItemModal() {
-    return (
-      <Modal visible={itemModalOpen} animationType="slide" transparent onRequestClose={() => setItemModalOpen(false)}>
-        <View style={styles.overlay}>
-          <View style={styles.sheet}>
-            <ScrollView keyboardShouldPersistTaps="handled">
-              <Text style={styles.sheetTitle}>{editingItemId ? 'Edit Item' : 'Add Menu Item'}</Text>
-
-              <TouchableOpacity style={styles.photoBtn} onPress={pickItemImage}>
-                {itemDraft.image ? (
-                  <Image source={{ uri: itemDraft.image }} style={styles.photoPreview} />
+              <TouchableOpacity style={styles.photoBtn} onPress={pickDishImage}>
+                {dishDraft.image ? (
+                  <Image source={{ uri: dishDraft.image }} style={styles.photoPreview} />
                 ) : (
                   <Text style={styles.photoBtnText}>Add Photo (optional)</Text>
                 )}
               </TouchableOpacity>
 
-              <Text style={styles.label}>Name</Text>
+              <Text style={styles.label}>Dish</Text>
               <TextInput
                 style={styles.input}
-                value={itemDraft.name}
-                onChangeText={(v) => setItemDraft((d) => ({ ...d, name: v }))}
-                placeholder="Dish name"
+                value={dishDraft.name}
+                onChangeText={(v) => setDishDraft((d) => ({ ...d, name: v }))}
+                placeholder="What is it called?"
                 placeholderTextColor="#9aa5b1"
               />
 
-              <Text style={styles.label}>Description (optional)</Text>
+              <Text style={styles.label}>Notes (optional)</Text>
               <TextInput
                 style={[styles.input, { height: 60 }]}
-                value={itemDraft.description}
-                onChangeText={(v) => setItemDraft((d) => ({ ...d, description: v }))}
-                placeholder="What's in it"
+                value={dishDraft.description}
+                onChangeText={(v) => setDishDraft((d) => ({ ...d, description: v }))}
+                placeholder="What's in it, how it tasted"
                 placeholderTextColor="#9aa5b1"
                 multiline
               />
@@ -906,28 +490,22 @@ export default function RestaurantsScreen({ restaurants, setRestaurants }) {
               <Text style={styles.label}>Price (optional)</Text>
               <TextInput
                 style={styles.input}
-                value={itemDraft.price}
-                onChangeText={(v) => setItemDraft((d) => ({ ...d, price: v.replace(/[^0-9.]/g, '') }))}
+                value={dishDraft.price}
+                onChangeText={(v) => setDishDraft((d) => ({ ...d, price: v.replace(/[^0-9.]/g, '') }))}
                 placeholder="0.00"
                 placeholderTextColor="#9aa5b1"
                 keyboardType="decimal-pad"
               />
 
-              <TouchableOpacity style={styles.saveBtn} onPress={saveItem}>
-                <Text style={styles.saveBtnText}>{editingItemId ? 'Save Changes' : 'Add Item'}</Text>
+              <TouchableOpacity style={styles.saveBtn} onPress={saveDish}>
+                <Text style={styles.saveBtnText}>{editingDishId ? 'Save Changes' : 'Add Dish'}</Text>
               </TouchableOpacity>
-              {editingItemId ? (
-                <TouchableOpacity
-                  style={styles.deleteRestaurantBtn}
-                  onPress={() => {
-                    setItemModalOpen(false);
-                    deleteItem(editingItemCategoryId, editingItemId);
-                  }}
-                >
-                  <Text style={styles.deleteRestaurantText}>Delete Item</Text>
+              {editingDishId ? (
+                <TouchableOpacity style={styles.deleteRestaurantBtn} onPress={deleteDish}>
+                  <Text style={styles.deleteRestaurantText}>Delete Dish</Text>
                 </TouchableOpacity>
               ) : null}
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setItemModalOpen(false)}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setDishModalOpen(false)}>
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
             </ScrollView>
@@ -936,74 +514,98 @@ export default function RestaurantsScreen({ restaurants, setRestaurants }) {
       </Modal>
     );
   }
+
+  const previewItem = list.find((r) => r.id === previewId) || null;
+
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.listBody} showsVerticalScrollIndicator={false}>
+        {hideTitle ? null : (
+          <>
+            <Text style={shared.h1}>Restaurants</Text>
+            <Text style={[shared.tagline, { marginBottom: 14 }]}>The places you've eaten and the dishes worth ordering.</Text>
+          </>
+        )}
+
+        {list.length === 0 ? (
+          <TouchableOpacity style={styles.emptyCard} onPress={openAddRestaurant} activeOpacity={0.85}>
+            <Text style={styles.emptyEmoji}>🍽️</Text>
+            <Text style={styles.emptyTitle}>No restaurants yet</Text>
+            <Text style={styles.emptyText}>Tap to add one, then add the dishes you tried.</Text>
+          </TouchableOpacity>
+        ) : shown.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>Nothing in {filterLabel(locationFilter)}</Text>
+            <Text style={styles.emptyText}>Change the location filter to see your other restaurants.</Text>
+          </View>
+        ) : (
+          shown.map((r) => renderCard(r))
+        )}
+      </ScrollView>
+
+      <TouchableOpacity style={styles.fab} onPress={openAddRestaurant}>
+        <Text style={styles.fabText}>+</Text>
+      </TouchableOpacity>
+
+      {/* A single card in a pop-up, already flipped - used by the map's "Open" */}
+      <Modal visible={!!previewItem} animationType="fade" transparent onRequestClose={() => setPreviewId(null)}>
+        <View style={styles.previewOverlay}>
+          <ScrollView contentContainerStyle={styles.previewBody} showsVerticalScrollIndicator={false}>
+            {previewItem ? renderCard(previewItem, { startFlipped: true }) : null}
+            <TouchableOpacity style={styles.previewClose} onPress={() => setPreviewId(null)}>
+              <Text style={styles.previewCloseText}>Close</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </View>
+      </Modal>
+
+      {renderRestaurantModal()}
+      {renderDishModal()}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  restaurantCard: {
+  listBody: { padding: 16, paddingBottom: 140 },
+  emptyCard: {
+    alignItems: 'center',
     backgroundColor: CARD,
-    borderRadius: 16,
-    marginBottom: 16,
+    borderRadius: 20,
+    padding: 32,
     borderWidth: 1,
     borderColor: BORDER,
-    overflow: 'hidden',
+    borderStyle: 'dashed',
   },
-  cardCoverImage: { width: '100%', height: 150, backgroundColor: '#1a1512' },
-  cardImagePlaceholder: { alignItems: 'center', justifyContent: 'center' },
-  cardPriceBadge: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    backgroundColor: 'rgba(12,10,8,0.85)',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(217,164,65,0.4)',
-  },
-  cardPriceBadgeText: { color: GOLD, fontSize: 12, fontWeight: '700' },
-  cardInfo: { padding: 14 },
-  cardName: { color: INK, fontSize: 17, fontWeight: '800', flex: 1, marginRight: 8 },
-  cardRating: { color: GOLD, fontSize: 14, fontWeight: '700' },
-  cardMeta: { color: DIM, fontSize: 13, marginTop: 3 },
-  cardAddress: { color: DIM, fontSize: 12, marginTop: 6 },
-  detailImage: { width: '100%', height: 200, borderRadius: 16, marginBottom: 12 },
-  actionRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
-  actionBtn: {
-    flex: 1,
-    backgroundColor: CARD,
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(217,164,65,0.3)',
-  },
-  actionIcon: { fontSize: 18, marginBottom: 4 },
-  actionLabel: { color: GOLD, fontSize: 12, fontWeight: '700' },
-  infoRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
-  infoIcon: { fontSize: 15, marginRight: 10, width: 20, textAlign: 'center' },
-  infoText: { color: INK, fontSize: 14, flex: 1 },
-  addLink: { color: GOLD, fontSize: 13, fontWeight: '700' },
+  emptyEmoji: { fontSize: 44, marginBottom: 10 },
+  emptyTitle: { color: INK, fontSize: 18, fontWeight: '800', marginBottom: 6, textAlign: 'center' },
+  emptyText: { color: DIM, fontSize: 13, textAlign: 'center', lineHeight: 19 },
   fab: {
     position: 'absolute',
     right: 20,
-    bottom: 24,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    bottom: 90,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     backgroundColor: GOLD,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 4,
+    elevation: 6,
+    shadowColor: GOLD,
+    shadowOpacity: 0.45,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
   },
-  fabText: { color: '#1c1206', fontSize: 30, fontWeight: '700', marginTop: -2 },
-  deleteRestaurantBtn: { alignItems: 'center', paddingVertical: 14, marginTop: 8 },
-  deleteRestaurantText: { color: ROSE, fontSize: 14, fontWeight: '700' },
+  fabText: { color: '#0a1503', fontSize: 30, fontWeight: '500', marginTop: -2 },
+  previewOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center' },
+  previewBody: { padding: 16, paddingTop: 60, paddingBottom: 40 },
+  previewClose: { alignItems: 'center', paddingVertical: 14 },
+  previewCloseText: { color: INK, fontSize: 15, fontWeight: '800' },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: '#0c0a08', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '88%' },
+  sheet: { backgroundColor: '#070d0b', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '88%' },
   sheetTitle: { color: INK, fontSize: 18, fontWeight: '700', marginBottom: 14 },
   label: { color: DIM, fontSize: 12, fontWeight: '600', marginTop: 10, marginBottom: 6 },
   input: {
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -1017,16 +619,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
   },
   chipSel: { backgroundColor: GOLD, borderColor: GOLD },
   chipText: { color: DIM, fontSize: 13 },
-  chipTextSel: { color: '#1c1206', fontWeight: '700' },
+  chipTextSel: { color: '#0a1503', fontWeight: '700' },
   photoBtn: {
     borderWidth: 1,
-    borderColor: 'rgba(217,164,65,0.4)',
+    borderColor: 'rgba(151,206,76,0.4)',
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
@@ -1036,7 +638,9 @@ const styles = StyleSheet.create({
   photoBtnText: { color: GOLD, fontSize: 14, fontWeight: '600' },
   photoPreview: { width: '100%', height: 140, borderRadius: 10 },
   saveBtn: { backgroundColor: GOLD, borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 18 },
-  saveBtnText: { color: '#1c1206', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   cancelBtn: { paddingVertical: 12, alignItems: 'center' },
   cancelBtnText: { color: DIM, fontSize: 14 },
+  deleteRestaurantBtn: { alignItems: 'center', paddingVertical: 14, marginTop: 8 },
+  deleteRestaurantText: { color: ROSE, fontSize: 14, fontWeight: '700' },
 });

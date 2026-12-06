@@ -158,6 +158,8 @@ export default function TrackerCard({
   // carries a long list of Android-specific workarounds for this exact
   // class of failure that a hand-rolled page doesn't have.
   const comingSoon = item.status === 'coming_soon';
+  // A game only shows a progress bar once you have actually played it.
+  const gamePlayed = (Number(item.gamePercent) || 0) > 0;
   const wantToBuy = !!item.wantToBuy && !comingSoon;
   const finished = isMovie ? !!item.watched : epTotal > 0 && epCurrent >= epTotal;
   const released = isEpisodic && !isManga && epTotal > 0 ? releasedEpisodeCount(item.airDate, epTotal) : null;
@@ -244,17 +246,21 @@ export default function TrackerCard({
                   ) : isMovie ? (
                     <Text style={styles.frontStatusText}>Not watched yet</Text>
                   ) : isGame ? (
-                    <>
-                      <View style={styles.frontBarTrack}>
-                        <View
-                          style={[
-                            styles.frontBarFill,
-                            { width: `${item.gamePercent || 0}%`, backgroundColor: color },
-                          ]}
-                        />
-                      </View>
-                      <Text style={styles.frontStatusText}>{item.gamePercent || 0}%</Text>
-                    </>
+                    gamePlayed ? (
+                      <>
+                        <View style={styles.frontBarTrack}>
+                          <View
+                            style={[
+                              styles.frontBarFill,
+                              { width: `${item.gamePercent || 0}%`, backgroundColor: color },
+                            ]}
+                          />
+                        </View>
+                        <Text style={styles.frontStatusText}>{item.gamePercent || 0}%</Text>
+                      </>
+                    ) : (
+                      <Text style={styles.frontStatusText}>Not played yet</Text>
+                    )
                   ) : epTotal > 0 ? (
                     <>
                       <View style={styles.frontBarTrack}>
@@ -332,7 +338,7 @@ export default function TrackerCard({
           {comingSoon ? (
             <View style={styles.statusBlock}>
               <Text style={styles.statusIcon}>📅</Text>
-              <Text style={[styles.statusText, { color: '#d9a441' }]}>Coming Soon</Text>
+              <Text style={[styles.statusText, { color: '#97ce4c' }]}>Coming Soon</Text>
               <Text style={styles.detailText}>
                 {item.releaseDate ? formatReleaseDate(item.releaseDate) : 'No date set yet'}
               </Text>
@@ -369,15 +375,19 @@ export default function TrackerCard({
           ) : isGame ? (
             <View style={styles.statusBlock}>
               <Text style={styles.statusIcon}>🎮</Text>
-              <Text style={styles.statusText}>{item.gamePercent || 0}% complete</Text>
-              <View style={styles.barTrack}>
-                <LinearGradient
-                  colors={[color + 'AA', color]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={[styles.barFill, { width: `${item.gamePercent || 0}%` }]}
-                />
-              </View>
+              <Text style={styles.statusText}>
+                {gamePlayed ? `${item.gamePercent || 0}% complete` : 'Not played yet'}
+              </Text>
+              {gamePlayed ? (
+                <View style={styles.barTrack}>
+                  <LinearGradient
+                    colors={[color + 'AA', color]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={[styles.barFill, { width: `${item.gamePercent || 0}%` }]}
+                  />
+                </View>
+              ) : null}
               {etaLabel ? <Text style={styles.etaText}>⚡ {etaLabel}</Text> : null}
               <View style={styles.stepperRow}>
                 <TouchableOpacity
@@ -624,7 +634,7 @@ const styles = StyleSheet.create({
   detailText: { color: DIM, fontSize: 11.5, marginTop: 2, lineHeight: 15 },
   airingText: { color: '#c48fd9', fontWeight: '700' },
   airedDoneText: { color: '#4fb894', fontWeight: '700' },
-  etaText: { color: '#d9a441', fontSize: 11.5, marginTop: 4, fontWeight: '700' },
+  etaText: { color: '#97ce4c', fontSize: 11.5, marginTop: 4, fontWeight: '700' },
   barTrack: {
     alignSelf: 'stretch',
     height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.1)',
@@ -662,7 +672,7 @@ const styles = StyleSheet.create({
 
   // Full-screen trailer player - a real size to actually watch, instead
   // of the small WebView that used to be squeezed into a flipped card.
-  trailerModal: { flex: 1, backgroundColor: '#0c0a0a' },
+  trailerModal: { flex: 1, backgroundColor: '#070d0b' },
   trailerPlayerWrap: {
     width: '100%', backgroundColor: '#000', position: 'relative',
     alignItems: 'center', justifyContent: 'center',

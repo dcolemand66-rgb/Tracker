@@ -1,155 +1,247 @@
-import React, { useRef, useState } from 'react';
-import { Animated, View, Text, TouchableOpacity, Image, StyleSheet, Linking, Alert, ActivityIndicator } from 'react-native';
-import { GOLD, INK, DIM, CARD, BORDER, ROSE } from './theme';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Image,
+  Modal,
+  StyleSheet,
+  Linking,
+  Alert,
+  ActivityIndicator,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { WebView } from 'react-native-webview';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Card3D from './Card3D';
+import { GOLD, INK, DIM, ROSE } from './theme';
 
-// A saved link shown as a real 3D flip card. The front is JUST the
-// photo (or a fallback icon) - no title, no url, nothing else - so it
-// reads as a picture, not a list row. Tapping the card anywhere flips
-// it to the back, which holds everything: title, url (tap to open),
-// description, notes, and the Edit/Delete/Preview actions. No separate
-// flip button or long-press needed on either face - a plain tap always
-// flips, since opening the link now lives on the back as its own row.
-//
-// Driven by rotateY + perspective for a real 3D turn rather than a
-// scaleX squish. Both faces stay mounted and opacity-crossfade at the
-// 90-degree midpoint (when the card is edge-on) instead of relying on
-// backfaceVisibility, which is unreliable on Android.
-export default function LinkCard({ link, onEdit, onDelete, onBackfillPreview, backfilling }) {
-  const rotation = useRef(new Animated.Value(0)).current; // 0 = front, 1 = back
-  const [flipped, setFlipped] = useState(false);
+const ACCENT = '#3f8f82';
 
-  function toggleFlip() {
-    Animated.timing(rotation, {
-      toValue: flipped ? 0 : 1,
-      duration: 400,
-      useNativeDriver: true,
-    }).start();
-    setFlipped((f) => !f);
+// Descriptions fetched earlier were saved with HTML codes still in them
+// ("practical &amp; easy"), so clean those up when showing text.
+function clean(str) {
+  return String(str || '')
+    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(parseInt(d, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, n) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }[n]));
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch (e) {
+    return url;
   }
+}
+
+// A saved link as a 3D flip card. The front is the page's photo (or a
+// colored cover with its name). Tap it and it flips to the back: title, link,
+// description, notes, and a live preview of the page itself so you can look
+// at it before leaving the app - plus Open, Edit and Delete.
+export default function LinkCard({ link, onEdit, onDelete, onBackfillPreview, backfilling }) {
+  return (
+    <Card3D
+      accent={ACCENT}
+      front={() => <Front link={link} />}
+      back={({ flip }) => (
+        <Back
+          link={link}
+          flip={flip}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onBackfillPreview={onBackfillPreview}
+          backfilling={backfilling}
+        />
+      )}
+    />
+  );
+}
+
+function Front({ link }) {
+  return (
+    <View style={styles.media}>
+      {link.image ? (
+        <Image source={{ uri: link.image }} style={styles.mediaImg} />
+      ) : (
+        <LinearGradient colors={[ACCENT + '88', '#10201d']} style={[styles.mediaImg, styles.mediaEmpty]}>
+          <Text style={{ fontSize: 46 }}>🌐</Text>
+        </LinearGradient>
+      )}
+      <LinearGradient
+        colors={['rgba(255,255,255,0.2)', 'rgba(255,255,255,0)']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.75, y: 0.55 }}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+      <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.88)']} style={styles.shade} pointerEvents="none" />
+      <View style={styles.titleWrap} pointerEvents="none">
+        <Text style={styles.title} numberOfLines={2}>{clean(link.title) || hostOf(link.url)}</Text>
+        <Text style={styles.host} numberOfLines={1}>{hostOf(link.url)}</Text>
+      </View>
+    </View>
+  );
+}
+
+function Back({ link, flip, onEdit, onDelete, onBackfillPreview, backfilling }) {
+  const insets = useSafeAreaInsets();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [full, setFull] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   function openLink() {
     Linking.openURL(link.url).catch(() => Alert.alert("Couldn't open that link"));
   }
 
-  const frontRotateY = rotation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
-  const backRotateY = rotation.interpolate({ inputRange: [0, 1], outputRange: ['180deg', '360deg'] });
-  // Each face crossfades out/in right as it goes edge-on (around the
-  // 90-degree midpoint), so neither face is visibly readable while
-  // sideways, without depending on backfaceVisibility to hide it.
-  const frontOpacity = rotation.interpolate({ inputRange: [0, 0.5, 0.5001, 1], outputRange: [1, 1, 0, 0] });
-  const backOpacity = rotation.interpolate({ inputRange: [0, 0.4999, 0.5, 1], outputRange: [0, 0, 1, 1] });
-
   return (
-    <View style={styles.cardWrap}>
-      <Animated.View
-        style={[
-          styles.face,
-          styles.frontFace,
-          { opacity: frontOpacity, transform: [{ perspective: 1000 }, { rotateY: frontRotateY }] },
-        ]}
-        pointerEvents={flipped ? 'none' : 'auto'}
-      >
-        <TouchableOpacity activeOpacity={0.85} onPress={toggleFlip} style={styles.photoTouchable}>
-          {link.image ? (
-            <Image source={{ uri: link.image }} style={styles.photo} />
-          ) : (
-            <View style={styles.photoFallback}>
-              <Text style={{ fontSize: 34 }}>🌐</Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      </Animated.View>
+    <View style={styles.back}>
+      <View style={styles.backHead}>
+        <Text style={styles.backTitle} numberOfLines={2}>{clean(link.title) || hostOf(link.url)}</Text>
+      </View>
 
-      <Animated.View
-        style={[
-          styles.face,
-          styles.backFace,
-          { opacity: backOpacity, transform: [{ perspective: 1000 }, { rotateY: backRotateY }] },
-        ]}
-        pointerEvents={flipped ? 'auto' : 'none'}
-      >
-        <TouchableOpacity activeOpacity={1} onPress={toggleFlip} style={styles.back}>
-          <Text style={styles.backTitle} numberOfLines={1}>{link.title}</Text>
-          <TouchableOpacity onPress={openLink} style={styles.urlRow}>
-            <Text style={styles.url} numberOfLines={1}>{link.url}</Text>
-            <Text style={styles.urlOpenHint}>Open ↗</Text>
-          </TouchableOpacity>
-          {link.description ? (
-            <Text style={styles.description} numberOfLines={3}>{link.description}</Text>
+      <TouchableOpacity onPress={openLink} style={styles.urlRow} activeOpacity={0.8}>
+        <Text style={styles.url} numberOfLines={1}>{link.url}</Text>
+        <Text style={styles.urlOpen}>Open ↗</Text>
+      </TouchableOpacity>
+
+      {link.description ? <Text style={styles.description}>{clean(link.description)}</Text> : null}
+      {link.notes ? <Text style={styles.notes}>{clean(link.notes)}</Text> : null}
+
+      {previewOpen ? (
+        <View style={styles.preview}>
+          <WebView
+            source={{ uri: link.url }}
+            style={{ flex: 1, backgroundColor: '#fff' }}
+            onLoadEnd={() => setLoading(false)}
+            nestedScrollEnabled
+            javaScriptEnabled
+            domStorageEnabled
+            setSupportMultipleWindows={false}
+          />
+          {loading ? (
+            <View style={styles.previewLoading} pointerEvents="none">
+              <ActivityIndicator color={GOLD} />
+            </View>
           ) : null}
-          {link.notes ? <Text style={styles.notes} numberOfLines={2}>{link.notes}</Text> : null}
-          <View style={styles.backActions}>
-            {!link.image && onBackfillPreview ? (
-              backfilling ? (
-                <ActivityIndicator color={GOLD} size="small" style={{ marginRight: 16 }} />
-              ) : (
-                <TouchableOpacity onPress={() => onBackfillPreview(link)} style={styles.backBtn}>
-                  <Text style={styles.backBtnText}>Get Preview</Text>
-                </TouchableOpacity>
-              )
-            ) : null}
-            {onEdit ? (
-              <TouchableOpacity onPress={() => onEdit(link)} style={styles.backBtn}>
-                <Text style={styles.backBtnText}>Edit</Text>
-              </TouchableOpacity>
-            ) : null}
-            <TouchableOpacity onPress={() => onDelete(link.id)} style={styles.backBtn}>
-              <Text style={[styles.backBtnText, { color: ROSE }]}>Delete</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.actions}>
+        <TouchableOpacity
+          style={[styles.action, styles.actionPrimary]}
+          onPress={() => {
+            setLoading(true);
+            setPreviewOpen((v) => !v);
+          }}
+        >
+          <Text style={[styles.actionText, { color: '#0a1503' }]}>{previewOpen ? '✕ Hide preview' : '👁 Preview page'}</Text>
+        </TouchableOpacity>
+        {previewOpen ? (
+          <TouchableOpacity style={styles.action} onPress={() => setFull(true)}>
+            <Text style={styles.actionText}>⛶ Full screen</Text>
+          </TouchableOpacity>
+        ) : null}
+        {!link.image && onBackfillPreview ? (
+          backfilling ? (
+            <ActivityIndicator color={GOLD} size="small" style={{ marginRight: 12 }} />
+          ) : (
+            <TouchableOpacity style={styles.action} onPress={() => onBackfillPreview(link)}>
+              <Text style={styles.actionText}>Get photo</Text>
+            </TouchableOpacity>
+          )
+        ) : null}
+        {onEdit ? (
+          <TouchableOpacity style={styles.action} onPress={() => onEdit(link)}>
+            <Text style={styles.actionText}>✎ Edit</Text>
+          </TouchableOpacity>
+        ) : null}
+        <TouchableOpacity style={[styles.action, styles.actionDanger]} onPress={() => onDelete(link.id)}>
+          <Text style={[styles.actionText, { color: ROSE }]}>Delete</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Modal visible={full} animationType="slide" onRequestClose={() => setFull(false)}>
+        <View style={[styles.fullScreen, { paddingTop: insets.top }]}>
+          <View style={styles.fullBar}>
+            <TouchableOpacity onPress={() => setFull(false)} style={styles.fullBtn}>
+              <Text style={styles.fullBtnText}>✕ Close</Text>
+            </TouchableOpacity>
+            <Text style={styles.fullHost} numberOfLines={1}>{hostOf(link.url)}</Text>
+            <TouchableOpacity onPress={openLink} style={styles.fullBtn}>
+              <Text style={styles.fullBtnText}>Open ↗</Text>
             </TouchableOpacity>
           </View>
-        </TouchableOpacity>
-      </Animated.View>
+          <WebView
+            source={{ uri: link.url }}
+            style={{ flex: 1, backgroundColor: '#fff' }}
+            javaScriptEnabled
+            domStorageEnabled
+            setSupportMultipleWindows={false}
+          />
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  cardWrap: { marginBottom: 12, minHeight: 140 },
-  face: {
-    minHeight: 140,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: CARD,
-    overflow: 'hidden',
-  },
-  frontFace: {},
-  backFace: { position: 'absolute', top: 0, left: 0, right: 0 },
-  photoTouchable: { flex: 1 },
-  photo: { width: '100%', height: '100%', minHeight: 140, backgroundColor: '#1f1a15' },
-  photoFallback: {
-    width: '100%',
-    height: '100%',
-    minHeight: 140,
-    backgroundColor: '#1f1a15',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  back: { padding: 14 },
-  backTitle: { color: INK, fontSize: 15, fontWeight: '700', marginBottom: 6 },
+  media: { height: 170, backgroundColor: '#000' },
+  mediaImg: { width: '100%', height: '100%' },
+  mediaEmpty: { alignItems: 'center', justifyContent: 'center' },
+  shade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 110 },
+  titleWrap: { position: 'absolute', left: 14, right: 14, bottom: 12 },
+  title: { color: '#fff', fontSize: 20, fontWeight: '800' },
+  host: { color: 'rgba(255,255,255,0.8)', fontSize: 12, marginTop: 3 },
+  flipHint: { position: 'absolute', top: 12, right: 14, color: 'rgba(255,255,255,0.85)', fontSize: 11, fontWeight: '800' },
+
+  back: { padding: 16 },
+  backHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  backTitle: { flex: 1, color: INK, fontSize: 20, fontWeight: '800', marginRight: 10 },
+  flipBack: { color: GOLD, fontSize: 12, fontWeight: '800' },
   urlRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderRadius: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    marginBottom: 6,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 10,
   },
   url: { color: GOLD, fontSize: 12, flex: 1, marginRight: 8 },
-  urlOpenHint: { color: GOLD, fontSize: 11, fontWeight: '700' },
-  description: { color: DIM, fontSize: 12, marginTop: 3, lineHeight: 16 },
-  notes: { color: DIM, fontSize: 12, marginTop: 3, fontStyle: 'italic' },
-  backActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    marginTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: BORDER,
-    paddingTop: 8,
+  urlOpen: { color: GOLD, fontSize: 12, fontWeight: '800' },
+  description: { color: DIM, fontSize: 13, lineHeight: 19, marginBottom: 6 },
+  notes: { color: DIM, fontSize: 13, fontStyle: 'italic', lineHeight: 19, marginBottom: 6 },
+
+  preview: {
+    height: 300,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+    marginTop: 8,
+    backgroundColor: '#fff',
   },
-  backBtn: { paddingHorizontal: 10, paddingVertical: 4 },
-  backBtnText: { color: INK, fontSize: 13, fontWeight: '700' },
+  previewLoading: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(12,10,8,0.6)' },
+
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 14 },
+  action: {
+    borderWidth: 1,
+    borderColor: 'rgba(151,206,76,0.55)',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  actionPrimary: { backgroundColor: GOLD, borderColor: GOLD },
+  actionDanger: { borderColor: 'rgba(234,90,95,0.6)' },
+  actionText: { color: GOLD, fontSize: 13, fontWeight: '800' },
+
+  fullScreen: { flex: 1, backgroundColor: '#070d0b' },
+  fullBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10 },
+  fullBtn: { paddingHorizontal: 10, paddingVertical: 6 },
+  fullBtnText: { color: GOLD, fontSize: 14, fontWeight: '800' },
+  fullHost: { flex: 1, color: INK, fontSize: 13, textAlign: 'center', fontWeight: '700' },
 });

@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     justifyContent: 'center',
   },
-  addBtnText: { color: '#1c1206', fontWeight: '700' },
+  addBtnText: { color: '#0a1503', fontWeight: '700' },
   empty: { color: DIM, marginTop: 4 },
   row: {
     flexDirection: 'row',

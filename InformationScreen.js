@@ -19,11 +19,11 @@ import LinkCard from './LinkCard';
 // section inside Recipes -> Groceries now - so the tile is gone too
 // rather than pointing a dead end at Recipes under a label that no
 // longer matches what's there.
+// Restaurants now live inside Dating (Dating > Restaurants), so no separate tile.
 const PERMANENT_TILES = [
   { id: 'recipes', name: 'Recipes', icon: '🍛', color: '#b8705c' },
   { id: 'dating', name: 'Dating', icon: '💕', color: '#b85c8f' },
   { id: 'traveling', name: 'Traveling', icon: '✈️', color: '#4a7ba6' },
-  { id: 'restaurants', name: 'Restaurants', icon: '🍽️', color: '#c2685a' },
   { id: 'websites', name: 'Websites', icon: '🌐', color: '#3f8f82' },
 ];
 
@@ -292,7 +292,7 @@ export default function InformationScreen({
             </TouchableOpacity>
           </View>
         ) : (
-          <TouchableOpacity style={styles.saveBtn} onPress={() => openLinkForm(null)}>
+          <TouchableOpacity style={[styles.saveBtn, { marginTop: 18, marginBottom: 100 }]} onPress={() => openLinkForm(null)}>
             <Text style={styles.saveBtnText}>+ Add Link</Text>
           </TouchableOpacity>
         )}
@@ -352,14 +352,14 @@ const styles = StyleSheet.create({
     marginTop: 10,
     borderRadius: 10,
     overflow: 'hidden',
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
   },
   previewImage: { width: '100%', height: 130, backgroundColor: '#14100c' },
   previewDescription: { color: DIM, fontSize: 12, padding: 10, lineHeight: 16 },
   input: {
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
     borderRadius: 10,
@@ -376,5 +376,5 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 20,
   },
-  saveBtnText: { color: '#1c1206', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
 });

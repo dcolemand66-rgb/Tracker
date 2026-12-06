@@ -675,8 +675,8 @@ const styles = StyleSheet.create({
   },
   code: { color: '#a8e6b0', fontSize: 13, lineHeight: 20, fontFamily: 'monospace' },
   stepsWrap: {
-    backgroundColor: 'rgba(217,164,65,0.07)', borderRadius: 10, borderWidth: 1,
-    borderColor: 'rgba(217,164,65,0.28)', padding: 16, marginTop: 14,
+    backgroundColor: 'rgba(151,206,76,0.07)', borderRadius: 10, borderWidth: 1,
+    borderColor: 'rgba(151,206,76,0.28)', padding: 16, marginTop: 14,
   },
   steps: { color: '#e8ddc7', fontSize: 16, lineHeight: 28 },
   checkBox: {
@@ -689,7 +689,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1a222c', borderRadius: 10, borderWidth: 1, borderColor: BORDER,
     padding: 12, marginBottom: 7,
   },
-  optionChosen: { borderColor: GOLD, backgroundColor: 'rgba(217,164,65,0.12)' },
+  optionChosen: { borderColor: GOLD, backgroundColor: 'rgba(151,206,76,0.12)' },
   optionRight: { borderColor: '#4f9e5c', backgroundColor: 'rgba(79,158,92,0.15)' },
   optionWrong: { borderColor: ROSE, backgroundColor: 'rgba(234,90,95,0.12)' },
   optionText: { color: INK, fontSize: 14, lineHeight: 20 },
@@ -701,7 +701,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', marginTop: 24,
   },
   btnOff: { opacity: 0.4 },
-  primaryBtnText: { color: '#fff', fontSize: 15, fontWeight: '800' },
+  primaryBtnText: { color: '#0a1503', fontSize: 15, fontWeight: '800' },
   secondaryBtn: {
     backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 10,
     paddingVertical: 12, paddingHorizontal: 26, marginTop: 16,
@@ -724,7 +724,7 @@ const styles = StyleSheet.create({
   projectTitle: { color: INK, fontSize: 14, fontWeight: '700' },
   projectNote: { color: DIM, fontSize: 11, marginTop: 3 },
   stretchBox: {
-    backgroundColor: 'rgba(217,164,65,0.10)', borderLeftWidth: 3, borderLeftColor: GOLD,
+    backgroundColor: 'rgba(151,206,76,0.10)', borderLeftWidth: 3, borderLeftColor: GOLD,
     borderRadius: 8, padding: 13, marginTop: 16,
   },
   stretchLabel: { color: GOLD, fontSize: 10, fontWeight: '800', letterSpacing: 1 },

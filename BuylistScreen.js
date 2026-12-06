@@ -14,6 +14,7 @@ import {
 import { pickCompressedImage } from './imagePicker';
 import { fetchProductFromUrl } from './buylistImport';
 import { shared, GOLD, ROSE, INK, DIM, CARD, BORDER } from './theme';
+import ColorChoices from './ColorChoices';
 
 const CAT_COLORS = [
   '#7b6ca6',
@@ -501,7 +502,7 @@ export default function BuylistScreen({
                 autoCapitalize="none"
               />
               <TouchableOpacity
-                style={[styles.saveBtn, { backgroundColor: '#232d3a', marginTop: 8 }]}
+                style={[styles.saveBtn, { backgroundColor: '#13221d', marginTop: 8 }]}
                 onPress={autoFillFromLink}
                 disabled={autoFillLoading}
               >
@@ -566,19 +567,11 @@ export default function BuylistScreen({
                 placeholderTextColor="#9aa5b1"
               />
               <Text style={styles.label}>Color</Text>
-              <View style={styles.colorRow}>
-                {CAT_COLORS.map((c) => (
-                  <TouchableOpacity
-                    key={c}
-                    style={[
-                      styles.colorDot,
-                      { backgroundColor: c },
-                      catDraft.color === c && styles.colorDotSel,
-                    ]}
-                    onPress={() => setCatDraft((d) => ({ ...d, color: c }))}
-                  />
-                ))}
-              </View>
+              <ColorChoices
+                palette={CAT_COLORS}
+                value={catDraft.color}
+                onChange={(c) => setCatDraft((d) => ({ ...d, color: c }))}
+              />
               <TouchableOpacity style={styles.saveBtn} onPress={saveCategory}>
                 <Text style={styles.saveBtnText}>Add Category</Text>
               </TouchableOpacity>
@@ -670,7 +663,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 2,
   },
-  cardImg: { width: '100%', aspectRatio: 1, backgroundColor: '#232d3a' },
+  cardImg: { width: '100%', aspectRatio: 1, backgroundColor: '#13221d' },
   cardImgPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   placeholderLetter: { fontSize: 32, fontWeight: '700', color: DIM },
   cardBody: { padding: 10 },
@@ -695,7 +688,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  fabText: { color: '#fff', fontSize: 30, fontWeight: '400', marginTop: -2 },
+  fabText: { color: '#0a1503', fontSize: 30, fontWeight: '400', marginTop: -2 },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.4)',
@@ -725,7 +718,7 @@ const styles = StyleSheet.create({
   filterCheck: { color: GOLD, fontSize: 16, fontWeight: '700' },
   label: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
   input: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -737,7 +730,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     marginRight: 8,
     marginBottom: 8,
   },
@@ -769,7 +762,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 20,
   },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   saveBtnAlt: { backgroundColor: CARD, borderWidth: 1, borderColor: GOLD },
   saveBtnTextAlt: { color: GOLD },
   deleteBtn: { paddingVertical: 12, alignItems: 'center', marginTop: 8 },

@@ -1,0 +1,57 @@
+import React from 'react';
+import { View, Text, Image, StyleSheet } from 'react-native';
+import { GOLD, INK, DIM } from './theme';
+
+// The starred menu items for a restaurant, so what caught your eye is right
+// on its card instead of buried inside the menu.
+export function favoriteItems(restaurant) {
+  const out = [];
+  ((restaurant && restaurant.menu) || []).forEach((c) =>
+    (c.items || []).forEach((it) => {
+      if (it.favorite) out.push(it);
+    })
+  );
+  return out;
+}
+
+function priceText(p) {
+  if (p == null || p === '') return '';
+  const n = Number(p);
+  return isNaN(n) ? '' : '$' + n.toFixed(2);
+}
+
+export default function FavoriteItems({ restaurant, max = 3 }) {
+  const favs = favoriteItems(restaurant);
+  if (favs.length === 0) return null;
+  const shown = favs.slice(0, max);
+  return (
+    <View style={styles.wrap}>
+      <Text style={styles.title}>★ Favorites</Text>
+      {shown.map((it) => (
+        <View key={it.id} style={styles.row}>
+          {it.image ? <Image source={{ uri: it.image }} style={styles.thumb} /> : null}
+          <Text style={styles.name} numberOfLines={1}>
+            {it.name}
+          </Text>
+          {priceText(it.price) ? <Text style={styles.price}>{priceText(it.price)}</Text> : null}
+        </View>
+      ))}
+      {favs.length > max ? <Text style={styles.more}>+{favs.length - max} more</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(217,164,65,0.3)',
+  },
+  title: { color: GOLD, fontSize: 12, fontWeight: '800', letterSpacing: 1, marginBottom: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 4 },
+  thumb: { width: 30, height: 30, borderRadius: 8, marginRight: 10 },
+  name: { flex: 1, color: INK, fontSize: 14, fontWeight: '600' },
+  price: { color: DIM, fontSize: 13, fontWeight: '700', marginLeft: 8 },
+  more: { color: DIM, fontSize: 12, marginTop: 4 },
+});

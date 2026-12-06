@@ -177,7 +177,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 14,
   },
-  signInBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  signInBtnText: { color: '#0a1503', fontSize: 15, fontWeight: '700' },
   actionBtn: {
     backgroundColor: GOLD,
     borderRadius: 12,
@@ -190,7 +190,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: GOLD,
   },
-  actionBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  actionBtnText: { color: '#0a1503', fontSize: 15, fontWeight: '700' },
   actionBtnTextAlt: { color: GOLD },
 });
 

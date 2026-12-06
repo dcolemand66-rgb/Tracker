@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
   statBox: {
     flex: 1,
     alignItems: 'center',
-    backgroundColor: 'rgba(217,164,65,0.08)',
+    backgroundColor: 'rgba(151,206,76,0.08)',
     borderWidth: 1,
     borderColor: BORDER,
     borderRadius: 12,

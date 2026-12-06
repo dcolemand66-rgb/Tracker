@@ -194,7 +194,7 @@ const styles = StyleSheet.create({
     marginTop: 24,
     alignSelf: 'center',
   },
-  bigBtnText: { color: '#fff', fontSize: 17, fontWeight: '800' },
+  bigBtnText: { color: '#0a1503', fontSize: 17, fontWeight: '800' },
   backBtn: { paddingVertical: 12, marginTop: 6 },
   backBtnText: { color: DIM, fontSize: 14 },
 });

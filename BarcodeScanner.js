@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
   title: { color: '#fff', fontSize: 20, fontWeight: '800', marginBottom: 10, textAlign: 'center' },
   body: { color: DIM, fontSize: 14, lineHeight: 21, textAlign: 'center', marginBottom: 22 },
   btn: { backgroundColor: GOLD, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 30 },
-  btnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  btnText: { color: '#0a1503', fontWeight: '800', fontSize: 15 },
   linkBtn: { paddingVertical: 14 },
   linkText: { color: DIM, fontSize: 14 },
   overlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },

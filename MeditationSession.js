@@ -351,8 +351,8 @@ const styles = StyleSheet.create({
   levelBadgeLabel: { color: '#dff3ff', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   levelBadgeSpec: { color: '#fff', fontSize: 17, fontWeight: '800', marginTop: 4 },
   levelBadgeNext: { color: '#c9d0d8', fontSize: 11, marginTop: 4 },
-  bigBtn: { backgroundColor: '#d9a441', borderRadius: 14, paddingVertical: 16, paddingHorizontal: 32, marginTop: 10, alignSelf: 'center' },
-  bigBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  bigBtn: { backgroundColor: '#97ce4c', borderRadius: 14, paddingVertical: 16, paddingHorizontal: 32, marginTop: 10, alignSelf: 'center' },
+  bigBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   phaseLabel: {
     color: '#fff',
     fontSize: 13,
@@ -377,5 +377,5 @@ const styles = StyleSheet.create({
   badgeNumber: { color: '#7a5324', fontSize: 34, fontWeight: '800' },
   breathWord: { color: '#fff', fontSize: 24, fontWeight: '700', marginTop: 28, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 4 },
   holdTimer: { color: '#fff', fontSize: 56, fontWeight: '800', marginBottom: 20, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 6 },
-  doneHold: { color: '#d9a441', fontSize: 20, fontWeight: '700', marginBottom: 14 },
+  doneHold: { color: '#97ce4c', fontSize: 20, fontWeight: '700', marginBottom: 14 },
 });

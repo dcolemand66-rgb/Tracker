@@ -498,7 +498,7 @@ const styles = StyleSheet.create({
   },
   progBtnText: { color: INK, fontSize: 12, fontWeight: '700' },
   resumeCard: {
-    backgroundColor: 'rgba(217,164,65,0.14)',
+    backgroundColor: 'rgba(151,206,76,0.14)',
     borderWidth: 1, borderColor: GOLD, borderRadius: 14,
     padding: 16, marginTop: 16,
   },
@@ -540,8 +540,8 @@ const styles = StyleSheet.create({
   courseBtnText: { color: '#4f9e5c', fontSize: 13, fontWeight: '800' },
   soonNote: { color: DIM, fontSize: 12, lineHeight: 18 },
   trackBtn: {
-    backgroundColor: 'rgba(217,164,65,0.12)',
-    borderWidth: 1, borderColor: 'rgba(217,164,65,0.5)', borderRadius: 10,
+    backgroundColor: 'rgba(151,206,76,0.12)',
+    borderWidth: 1, borderColor: 'rgba(151,206,76,0.5)', borderRadius: 10,
     paddingVertical: 10, alignItems: 'center', marginTop: 8,
   },
   trackBtnText: { color: GOLD, fontSize: 12, fontWeight: '800' },

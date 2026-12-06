@@ -283,7 +283,7 @@ export default function IdleonTrackerScreen({ tracker, setTracker, onBack }) {
           disabled={syncing || !detectedUsername}
         >
           {syncing ? (
-            <ActivityIndicator color="#1c1206" size="small" />
+            <ActivityIndicator color="#0a1503" size="small" />
           ) : (
             <Text style={styles.addBtnText}>{characters.length ? 'Re-sync Characters' : 'Sync Characters'}</Text>
           )}
@@ -461,7 +461,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     borderRadius: 10,
     overflow: 'hidden',
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
   },
@@ -480,7 +480,7 @@ const styles = StyleSheet.create({
   addItemRow: { flexDirection: 'row', marginTop: 10 },
   itemInput: {
     flex: 1,
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
     borderRadius: 8,
@@ -497,7 +497,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  smallAddBtnText: { color: '#1c1206', fontWeight: '800', fontSize: 16 },
+  smallAddBtnText: { color: '#0a1503', fontWeight: '800', fontSize: 16 },
   addCatRow: { flexDirection: 'row', marginTop: 4, marginBottom: 20 },
   input: {
     flex: 1,
@@ -518,5 +518,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  addBtnText: { color: '#1c1206', fontWeight: '700', fontSize: 13 },
+  addBtnText: { color: '#0a1503', fontWeight: '700', fontSize: 13 },
 });

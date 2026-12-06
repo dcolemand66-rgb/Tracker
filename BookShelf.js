@@ -382,7 +382,7 @@ const styles = StyleSheet.create({
   addIcon: {
     fontSize: 30, color: GOLD, textAlign: 'center',
     borderWidth: 1, borderColor: BORDER, borderStyle: 'dashed', borderRadius: 12,
-    aspectRatio: 3 / 4, textAlignVertical: 'center', backgroundColor: 'rgba(217,164,65,0.06)',
+    aspectRatio: 3 / 4, textAlignVertical: 'center', backgroundColor: 'rgba(151,206,76,0.06)',
   },
   addText: { color: DIM, fontSize: 13, fontWeight: '700', textAlign: 'center', marginTop: 8 },
   emptyNote: { color: DIM, fontSize: 13, textAlign: 'center', paddingHorizontal: 30 },

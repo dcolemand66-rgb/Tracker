@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  fabText: { color: '#fff', fontSize: 30, fontWeight: '400', marginTop: -2 },
+  fabText: { color: '#0a1503', fontSize: 30, fontWeight: '400', marginTop: -2 },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.4)',
@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
   sheetTitle: { fontSize: 20, fontWeight: '700', color: INK, marginBottom: 12 },
   label: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
   input: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -289,7 +289,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 20,
   },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   deleteBtn: { paddingVertical: 12, alignItems: 'center', marginTop: 8 },
   deleteBtnText: { color: ROSE, fontSize: 14, fontWeight: '600' },
   cancelBtn: { paddingVertical: 10, alignItems: 'center', marginTop: 2 },

@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 8,
   },
-  btnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  btnText: { color: '#0a1503', fontSize: 15, fontWeight: '700' },
   btnAlt: { backgroundColor: CARD, borderWidth: 1, borderColor: GOLD },
   btnTextAlt: { color: GOLD },
 });

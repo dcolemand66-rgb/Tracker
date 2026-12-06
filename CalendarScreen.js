@@ -892,7 +892,7 @@ export default function CalendarScreen({ data, habits, setHabits, level, setLeve
             </Text>
             <TextInput
               style={{
-                backgroundColor: '#232d3a',
+                backgroundColor: '#13221d',
                 borderRadius: 10,
                 paddingHorizontal: 12,
                 paddingVertical: 10,
@@ -908,7 +908,7 @@ export default function CalendarScreen({ data, habits, setHabits, level, setLeve
 
             <TouchableOpacity
               style={{
-                backgroundColor: '#232d3a',
+                backgroundColor: '#13221d',
                 borderRadius: 10,
                 paddingHorizontal: 12,
                 paddingVertical: 10,

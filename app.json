@@ -34,7 +34,21 @@
       "@react-native-firebase/auth",
       "expo-web-browser",
       "expo-asset",
-      "./plugins/withAndroidLargeHeap.js"
+      "./plugins/withAndroidLargeHeap.js",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Tracker uses your location to show how far your saved date spots and restaurants are from you."
+        }
+      ],
+      "expo-font",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

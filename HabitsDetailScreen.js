@@ -99,6 +99,11 @@ function dateToTimeString(d) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+// Breathing habits used to level up on their own every 7 days of streak. That
+// progression system is switched off while the section is reworked: the level
+// stays where it is and nothing about it is shown.
+const PROGRESSION_ON = false;
+
 export default function HabitsDetailScreen({ habits, setHabits, level, setLevel, rewardPoints, setRewardPoints, hero, setHero, cards, setCards, stats, setStats, meditationSettings, bodyWorkouts, setBodyWorkouts, bodyExercises, pendingHabitId, onPendingHandled,
   bodyRoutines, setBodyRoutines, bodyInventory, setBodyInventory }) {
   const [detailId, setDetailId] = useState(null);
@@ -829,7 +834,7 @@ export default function HabitsDetailScreen({ habits, setHabits, level, setLevel,
     // A broken streak never demotes you — it just restarts the count
     // toward the next level from wherever the streak now stands.
     if (streak < base) base = 0;
-    if (streak - base >= DAYS_PER_LEVEL && level < MEDITATION_MAX_LEVEL) {
+    if (PROGRESSION_ON && streak - base >= DAYS_PER_LEVEL && level < MEDITATION_MAX_LEVEL) {
       level += 1;
       base = streak;
     }
@@ -1001,144 +1006,6 @@ export default function HabitsDetailScreen({ habits, setHabits, level, setLevel,
                       }
                     }}
                   />
-                ) : null}
-
-                {detailHabit.sessionType !== 'workout' ? (
-                  <>
-                <Text style={[styles.label, { marginTop: 20 }]}>Growing Target</Text>
-                {(() => {
-                  const growth = detailHabit.growth;
-                  const isOn = growth && growth.enabled;
-                  if (!isOn) {
-                    return (
-                      <>
-                        <Text style={shared.tagline}>
-                          Instead of a fixed goal, let the target climb as you actually complete
-                          this habit — e.g. pushups starting at 10, +2 every 3 times you do it —
-                          and nudge the pace up or down by how it actually felt.
-                        </Text>
-                        <TouchableOpacity style={styles.watchBtn} onPress={() => toggleGrowth(detailHabit)}>
-                          <Text style={styles.watchBtnText}>⚡ Turn On (Auto)</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={() => openGrowthForm(detailHabit)} style={{ alignItems: 'center', paddingVertical: 10 }}>
-                          <Text style={{ color: DIM, fontSize: 12 }}>Customize first</Text>
-                        </TouchableOpacity>
-                      </>
-                    );
-                  }
-                  const completions = completionsSinceStart(detailHabit, growth);
-                  const target = currentGrowthTarget(growth, completions);
-                  const nextIn = completionsUntilNextStep(growth, completions);
-                  const loggedToday = hasLoggedFeelToday(growth, todayDateKey());
-                  return (
-                    <>
-                      <View style={styles.currentVideoCard}>
-                        <Text style={styles.currentVideoLabel}>TODAY'S TARGET</Text>
-                        <Text style={styles.currentVideoTitle}>
-                          {target} {growth.unit}
-                        </Text>
-                        <Text style={styles.rankBlurb}>
-                          +{growth.amount} every {growth.everyDays} completion{growth.everyDays === 1 ? '' : 's'} —
-                          next step after {nextIn} more
-                        </Text>
-                      </View>
-                      {loggedToday ? (
-                        <Text style={styles.readingLinkNote}>Logged how today felt — pace updates from here.</Text>
-                      ) : (
-                        <>
-                          <Text style={[styles.label, { marginTop: 12 }]}>How did today feel?</Text>
-                          <View style={{ flexDirection: 'row' }}>
-                            <TouchableOpacity
-                              style={styles.feelBtn}
-                              onPress={() => logFeel(detailHabit, 'easy')}
-                            >
-                              <Text style={styles.feelBtnText}>Too Easy</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={styles.feelBtn}
-                              onPress={() => logFeel(detailHabit, 'ok')}
-                            >
-                              <Text style={styles.feelBtnText}>Just Right</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={styles.feelBtn}
-                              onPress={() => logFeel(detailHabit, 'hard')}
-                            >
-                              <Text style={styles.feelBtnText}>Too Hard</Text>
-                            </TouchableOpacity>
-                          </View>
-                        </>
-                      )}
-                      {(growth.log || []).length ? (
-                        <>
-                          <Text style={[styles.label, { marginTop: 16 }]}>Recent</Text>
-                          {growth.log.slice(0, 5).map((e, i) => (
-                            <View key={i} style={styles.historyRow}>
-                              <Text style={styles.historyDate}>{e.date}</Text>
-                              <Text style={styles.historySeconds}>
-                                {e.target} {growth.unit} · {e.feel === 'easy' ? 'Too Easy' : e.feel === 'hard' ? 'Too Hard' : 'Just Right'}
-                              </Text>
-                            </View>
-                          ))}
-                        </>
-                      ) : null}
-                      <View style={{ flexDirection: 'row', marginTop: 12 }}>
-                        <TouchableOpacity onPress={() => openGrowthForm(detailHabit)} style={{ marginRight: 20 }}>
-                          <Text style={styles.clearTimeBtnText}>Edit growth settings</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={() => toggleGrowth(detailHabit)}>
-                          <Text style={[styles.clearTimeBtnText, { color: ROSE }]}>Turn off</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </>
-                  );
-                })()}
-                {growthFormOpen ? (
-                  <View style={styles.growthFormCard}>
-                    <Text style={styles.label}>Starting value</Text>
-                    <TextInput
-                      style={styles.growthInput}
-                      value={growthDraft.startValue}
-                      onChangeText={(v) => setGrowthDraft((d) => ({ ...d, startValue: v }))}
-                      keyboardType="numeric"
-                      placeholder="10"
-                      placeholderTextColor={DIM}
-                    />
-                    <Text style={styles.label}>Grows by</Text>
-                    <TextInput
-                      style={styles.growthInput}
-                      value={growthDraft.amount}
-                      onChangeText={(v) => setGrowthDraft((d) => ({ ...d, amount: v }))}
-                      keyboardType="numeric"
-                      placeholder="2"
-                      placeholderTextColor={DIM}
-                    />
-                    <Text style={styles.label}>Every X days</Text>
-                    <TextInput
-                      style={styles.growthInput}
-                      value={growthDraft.everyDays}
-                      onChangeText={(v) => setGrowthDraft((d) => ({ ...d, everyDays: v }))}
-                      keyboardType="numeric"
-                      placeholder="3"
-                      placeholderTextColor={DIM}
-                    />
-                    <Text style={styles.label}>Unit</Text>
-                    <TextInput
-                      style={styles.growthInput}
-                      value={growthDraft.unit}
-                      onChangeText={(v) => setGrowthDraft((d) => ({ ...d, unit: v }))}
-                      placeholder="reps, minutes, pages..."
-                      placeholderTextColor={DIM}
-                    />
-                    <TouchableOpacity style={styles.watchBtn} onPress={() => saveGrowthSettings(detailHabit)}>
-                      <Text style={styles.watchBtnText}>Save</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={{ alignItems: 'center', paddingVertical: 10 }} onPress={() => setGrowthFormOpen(false)}>
-                      <Text style={{ color: DIM, fontSize: 13 }}>Cancel</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : null}
-                  </>
                 ) : null}
 
                 {detailHabit.linkedContent || detailHabit.sessionType === 'breathing' || detailHabit.sessionType === 'workout' || detailHabit.sessionType === 'selfcare' || detailHabit.sessionType === 'reading' ? (
@@ -1659,43 +1526,6 @@ export default function HabitsDetailScreen({ habits, setHabits, level, setLevel,
                   </>
                 ) : detailHabit.sessionType === 'breathing' ? (
                   <>
-                    <Text style={[styles.label, { marginTop: 20 }]}>Progression</Text>
-                    {(() => {
-                      const lvl = detailHabit.meditationLevel || 0;
-                      const spec = meditationLevelSpec(lvl);
-                      const streak = habitStreak(detailHabit);
-                      const base = detailHabit.levelStreakBase || 0;
-                      const into = Math.max(0, Math.min(DAYS_PER_LEVEL, streak - base));
-                      const pct = Math.round((into / DAYS_PER_LEVEL) * 100);
-                      return (
-                        <>
-                          <View style={styles.currentVideoCard}>
-                            <Text style={styles.currentVideoLabel}>
-                              LEVEL {lvl + 1} OF {MEDITATION_MAX_LEVEL + 1}
-                            </Text>
-                            <Text style={styles.currentVideoTitle}>
-                              {meditationLevelLabel(lvl)}
-                            </Text>
-                          </View>
-                          {spec.isMax ? (
-                            <Text style={styles.autoStatusText}>
-                              Top level - 30 breaths x 3 rounds
-                            </Text>
-                          ) : (
-                            <>
-                              <View style={styles.levelBarTrack}>
-                                <View style={[styles.levelBarFill, { width: `${pct}%` }]} />
-                              </View>
-                              <Text style={styles.levelBarMeta}>
-                                {into}/{DAYS_PER_LEVEL} days toward{' '}
-                                {meditationLevelLabel(lvl + 1)}
-                              </Text>
-                            </>
-                          )}
-                        </>
-                      );
-                    })()}
-
                     <Text style={[styles.label, { marginTop: 20 }]}>Breath Hold Tracker</Text>
                     {(() => {
                       const history = detailHabit.breathHoldHistory || [];
@@ -2128,7 +1958,7 @@ export default function HabitsDetailScreen({ habits, setHabits, level, setLevel,
           {meditationOpen && meditationStage === 'session' && meditationChoice ? (
             (() => {
               const background = meditationBackgroundById(meditationChoice.backgroundId);
-              const streakInfo = activeHabit
+              const streakInfo = PROGRESSION_ON && activeHabit
                 ? {
                     daysToNext: Math.max(
                       1,
@@ -2190,10 +2020,10 @@ const styles = StyleSheet.create({
   },
   paceChipActive: { backgroundColor: GOLD, borderColor: GOLD },
   paceChipText: { color: DIM, fontSize: 13, fontWeight: '700' },
-  paceChipTextActive: { color: '#1a1512' },
+  paceChipTextActive: { color: '#0f1916' },
   feelBtn: {
     flex: 1,
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
     borderRadius: 10,
@@ -2204,7 +2034,7 @@ const styles = StyleSheet.create({
   feelBtnText: { color: INK, fontSize: 12, fontWeight: '700' },
   growthFormCard: { marginTop: 12, marginBottom: 8 },
   growthInput: {
-    backgroundColor: '#1f1a15',
+    backgroundColor: '#0b1411',
     borderWidth: 1,
     borderColor: BORDER,
     borderRadius: 10,
@@ -2238,7 +2068,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 10,
   },
-  alarmBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  alarmBtnText: { color: '#0a1503', fontWeight: '700', fontSize: 14 },
   alarmHint: { color: DIM, fontSize: 11, marginTop: 8, lineHeight: 16 },
   clockLink: { alignItems: 'center', paddingVertical: 8 },
   clockLinkText: { color: GOLD, fontSize: 12, fontWeight: '600' },
@@ -2259,7 +2089,7 @@ const styles = StyleSheet.create({
   statsRow: { flexDirection: 'row', gap: 12, marginTop: 16, marginBottom: 16 },
   statBox: {
     flex: 1,
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
@@ -2267,7 +2097,7 @@ const styles = StyleSheet.create({
   statNum: { fontSize: 22, fontWeight: '800', color: INK },
   statLabel: { fontSize: 11, color: DIM, marginTop: 2 },
   toggleBtn: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
@@ -2371,10 +2201,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 11,
   },
-  supplyAddBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  supplyAddBtnText: { color: '#0a1503', fontWeight: '700', fontSize: 14 },
   label: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
   input: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -2382,7 +2212,7 @@ const styles = StyleSheet.create({
     color: INK,
   },
   timeBtn: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 12,
@@ -2392,7 +2222,7 @@ const styles = StyleSheet.create({
   clearTimeBtn: { alignItems: 'center', marginTop: 6, marginBottom: 4 },
   clearTimeBtnText: { fontSize: 12, color: DIM },
   currentVideoCard: {
-    backgroundColor: 'rgba(217,164,65,0.18)',
+    backgroundColor: 'rgba(151,206,76,0.18)',
     borderRadius: 12,
     padding: 12,
     marginBottom: 10,
@@ -2406,7 +2236,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 14,
   },
-  watchBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  watchBtnText: { color: '#0a1503', fontSize: 14, fontWeight: '700' },
   linkBtn: {
     backgroundColor: CARD,
     borderWidth: 1,
@@ -2424,7 +2254,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 16,
   },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   cancelBtn: { paddingVertical: 10, alignItems: 'center', marginTop: 2 },
   cancelBtnText: { color: DIM, fontSize: 14 },
   videoScreen: { flex: 1, backgroundColor: '#000' },

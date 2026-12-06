@@ -199,8 +199,8 @@ const styles = StyleSheet.create({
   },
   levelBadgeLabel: { color: '#dff3ff', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   levelBadgeSpec: { color: '#fff', fontSize: 17, fontWeight: '800', marginTop: 4 },
-  bigBtn: { backgroundColor: '#d9a441', borderRadius: 14, paddingVertical: 16, paddingHorizontal: 32, marginTop: 10, alignSelf: 'center' },
-  bigBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  bigBtn: { backgroundColor: '#97ce4c', borderRadius: 14, paddingVertical: 16, paddingHorizontal: 32, marginTop: 10, alignSelf: 'center' },
+  bigBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   phaseLabel: {
     color: '#fff',
     fontSize: 13,

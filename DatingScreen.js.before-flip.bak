@@ -1,0 +1,414 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, Alert, Image, StyleSheet } from 'react-native';
+import PlacesScreen from './PlacesScreen';
+import RestaurantsScreen from './RestaurantsScreen';
+import PlacesMap from './PlacesMap';
+import FavoriteItems from './FavoriteItems';
+import { LinearGradient } from 'expo-linear-gradient';
+import { shared, GOLD, INK, DIM, CARD, BORDER } from './theme';
+import {
+  useMyLocation,
+  hasPin,
+  distanceMiles,
+  formatDistance,
+  geocodeAddress,
+} from './geo';
+
+const NOOP = () => {};
+const NONE = [];
+const PLACE_COLOR = '#b85c8f';
+const REST_COLOR = '#c2685a';
+
+// Dating = date spots and restaurants in one place, with a map and GPS so
+// you can see where everything is and how far away it is.
+export default function DatingScreen({
+  datingPlaces,
+  setDatingPlaces,
+  restaurants,
+  setRestaurants,
+  initialSegment,
+}) {
+  const [segment, setSegment] = useState(initialSegment || 'all');
+  const [openTarget, setOpenTarget] = useState(null);
+  const [pinning, setPinning] = useState('');
+  const { me, status, refresh } = useMyLocation({ auto: true });
+
+  const places = datingPlaces || NONE;
+  const rests = restaurants || NONE;
+
+  const raw = [
+    ...places.map((p) => ({
+      key: 'p' + p.id,
+      kind: 'place',
+      id: p.id,
+      name: p.name,
+      sub: p.location || '',
+      address: p.location || '',
+      lat: p.lat,
+      lng: p.lng,
+      tag: p.cost || '',
+      image: p.image || null,
+      visited: !!p.visited,
+    })),
+    ...rests.map((r) => ({
+      key: 'r' + r.id,
+      kind: 'restaurant',
+      id: r.id,
+      name: r.name,
+      sub: [r.cuisine, r.priceTier].filter(Boolean).join(' · '),
+      address: r.address || '',
+      lat: r.lat,
+      lng: r.lng,
+      tag: r.rating > 0 ? '★ ' + r.rating : '',
+      image: r.image || null,
+      visited: false,
+    })),
+  ].map((it) => ({ ...it, dist: me && hasPin(it) ? distanceMiles(me, it) : null }));
+
+  // Nearest first when we know where you are, otherwise A to Z.
+  const items = [...raw].sort((a, b) => {
+    if (me) {
+      if (a.dist != null && b.dist != null) return a.dist - b.dist;
+      if (a.dist != null) return -1;
+      if (b.dist != null) return 1;
+    }
+    return (a.name || '').localeCompare(b.name || '');
+  });
+
+  const pinnedCount = items.filter(hasPin).length;
+  const pinnable = items.filter((it) => !hasPin(it) && it.address.trim());
+
+  // Anything with an address but no pin gets looked up automatically, so a
+  // place you've added just shows up on the map. Each address is tried once
+  // per visit (editing the address tries it again).
+  const autoTried = useRef(new Set());
+  const autoRunning = useRef(false);
+  const alive = useRef(true);
+  const [autoStatus, setAutoStatus] = useState('');
+  const pinnableKey = pinnable.map((it) => it.key + '|' + it.address).join(';');
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (autoRunning.current) return;
+    const todo = pinnable.filter((it) => !autoTried.current.has(it.key + '|' + it.address));
+    if (todo.length === 0) return;
+    autoRunning.current = true;
+    (async () => {
+      let failed = 0;
+      for (const it of todo) {
+        autoTried.current.add(it.key + '|' + it.address);
+        if (alive.current) setAutoStatus('Finding ' + it.name + ' on the map...');
+        try {
+          const c = await geocodeAddress(it.address);
+          if (c) applyPin(it, c);
+          else failed++;
+        } catch (e) {
+          failed++;
+        }
+      }
+      autoRunning.current = false;
+      if (alive.current) {
+        setAutoStatus(failed ? failed + (failed === 1 ? " spot couldn't be found - check its address." : " spots couldn't be found - check their addresses.") : '');
+      }
+    })();
+  }, [pinnableKey]);
+
+  function openItem(it) {
+    setOpenTarget({ kind: it.kind, id: it.id });
+    setSegment(it.kind === 'place' ? 'places' : 'restaurants');
+  }
+
+  function applyPin(it, c) {
+    if (it.kind === 'place') {
+      setDatingPlaces((prev) => (prev || []).map((p) => (p.id === it.id ? { ...p, lat: c.lat, lng: c.lng } : p)));
+    } else {
+      setRestaurants((prev) => (prev || []).map((r) => (r.id === it.id ? { ...r, lat: c.lat, lng: c.lng } : r)));
+    }
+  }
+
+  async function pinAll() {
+    const todo = pinnable;
+    let done = 0;
+    let failed = 0;
+    for (let i = 0; i < todo.length; i++) {
+      setPinning('Pinning ' + (i + 1) + ' of ' + todo.length + '...');
+      try {
+        const c = await geocodeAddress(todo[i].address);
+        if (c) {
+          applyPin(todo[i], c);
+          done++;
+        } else {
+          failed++;
+        }
+      } catch (e) {
+        failed++;
+      }
+    }
+    setPinning('');
+    Alert.alert(
+      'Done',
+      'Pinned ' + done + '.' + (failed ? ' ' + failed + " couldn't be found - open them and check the address." : '')
+    );
+  }
+
+  async function onLocationPress() {
+    const r = await refresh();
+    if (r.error) Alert.alert('Location', r.error);
+  }
+
+  const locLabel =
+    status === 'locating' ? 'Locating...' : status === 'ok' ? '📍 Near you ↻' : '📍 Enable location';
+
+  const markers = items.filter(hasPin).map((it) => ({
+    id: it.id,
+    kind: it.kind,
+    name: it.name,
+    sub: it.sub,
+    dist: it.dist,
+    lat: it.lat,
+    lng: it.lng,
+  }));
+
+  const counts = { all: items.length, places: places.length, restaurants: rests.length };
+
+  // Big photo cards (same scale as the Restaurants and Places lists) with
+  // distance, price/rating and - for restaurants - the favorite menu items.
+  function renderBigCard(it) {
+    const isRest = it.kind === 'restaurant';
+    const accent = isRest ? REST_COLOR : PLACE_COLOR;
+    const restaurant = isRest ? rests.find((r) => r.id === it.id) : null;
+    return (
+      <TouchableOpacity
+        key={it.key}
+        style={styles.bigCard}
+        activeOpacity={0.9}
+        onPress={() => openItem(it)}
+      >
+        <View style={styles.bigMedia}>
+          {it.image ? (
+            <Image source={{ uri: it.image }} style={styles.bigImg} />
+          ) : (
+            <LinearGradient colors={[accent + '66', '#1a1215']} style={[styles.bigImg, styles.bigImgEmpty]}>
+              <Text style={{ fontSize: 54 }}>{isRest ? '🍽️' : '💕'}</Text>
+            </LinearGradient>
+          )}
+          <LinearGradient
+            colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.88)']}
+            style={styles.bigShade}
+            pointerEvents="none"
+          />
+          <View style={styles.bigTop} pointerEvents="none">
+            <View style={[styles.kindBadge, { backgroundColor: accent }]}>
+              <Text style={styles.kindBadgeText}>{isRest ? '🍽️ Restaurant' : '💕 Place'}</Text>
+            </View>
+            {it.visited ? (
+              <View style={styles.visitedBadge}>
+                <Text style={styles.kindBadgeText}>✓ Visited</Text>
+              </View>
+            ) : it.tag ? (
+              <View style={styles.tagBadge}>
+                <Text style={styles.kindBadgeText}>{it.tag}</Text>
+              </View>
+            ) : null}
+          </View>
+          <View style={styles.bigTitleWrap} pointerEvents="none">
+            <Text style={styles.bigName} numberOfLines={2}>{it.name}</Text>
+            {it.sub ? <Text style={styles.bigSub} numberOfLines={1}>{it.sub}</Text> : null}
+          </View>
+        </View>
+        <View style={styles.bigFoot}>
+          <View style={styles.bigFootRow}>
+            {isRest && it.address ? (
+              <Text style={styles.bigAddress} numberOfLines={1}>📍 {it.address}</Text>
+            ) : (
+              <View style={{ flex: 1 }} />
+            )}
+            {it.dist != null ? (
+              <Text style={styles.bigDist}>🧭 {formatDistance(it.dist)}</Text>
+            ) : hasPin(it) ? (
+              <Text style={styles.bigPinned}>📌 On map</Text>
+            ) : (
+              <Text style={styles.bigNoPin}>No pin</Text>
+            )}
+          </View>
+          {restaurant ? <FavoriteItems restaurant={restaurant} /> : null}
+        </View>
+      </TouchableOpacity>
+    );
+  }
+
+  function renderAll() {
+    return (
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body}>
+        <Text style={styles.caption}>
+          {items.length === 0
+            ? 'Nothing saved yet'
+            : pinnedCount + ' of ' + items.length + ' on the map' + (me ? ' - nearest first' : '')}
+        </Text>
+
+        {pinnable.length > 0 ? (
+          <TouchableOpacity style={styles.pinAll} onPress={pinAll} disabled={!!pinning}>
+            <Text style={styles.pinAllText}>
+              {pinning || '📍 Pin ' + pinnable.length + (pinnable.length === 1 ? ' spot' : ' spots') + ' from their addresses'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {items.length === 0 ? (
+          <View style={shared.block}>
+            <Text style={shared.tagline}>
+              Add date spots under Places and restaurants under Restaurants. They all show up here.
+            </Text>
+          </View>
+        ) : (
+          items.map(renderBigCard)
+        )}
+      </ScrollView>
+    );
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={styles.header}>
+        <Text style={shared.h1}>Dating</Text>
+        <TouchableOpacity style={styles.locChip} onPress={onLocationPress}>
+          <Text style={styles.locChipText}>{locLabel}</Text>
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillScroll} contentContainerStyle={styles.pillBar}>
+        {[
+          { key: 'all', label: 'All' },
+          { key: 'places', label: 'Places' },
+          { key: 'restaurants', label: 'Restaurants' },
+          { key: 'map', label: '🗺️ Map' },
+        ].map((s) => {
+          const active = segment === s.key;
+          return (
+            <TouchableOpacity
+              key={s.key}
+              style={[styles.pill, active && styles.pillActive]}
+              onPress={() => setSegment(s.key)}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                {s.label}
+                {counts[s.key] != null ? ' ' + counts[s.key] : ''}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+      {segment === 'all' ? renderAll() : null}
+
+      {segment === 'places' ? (
+        <PlacesScreen
+          datingPlaces={datingPlaces || NONE}
+          setDatingPlaces={setDatingPlaces}
+          travelPlaces={NONE}
+          setTravelPlaces={NOOP}
+          initialKind="dating"
+          hideTitle
+          myLocation={me}
+          openId={openTarget && openTarget.kind === 'place' ? openTarget.id : null}
+          onOpened={() => setOpenTarget(null)}
+        />
+      ) : null}
+
+      {segment === 'restaurants' ? (
+        <RestaurantsScreen
+          restaurants={restaurants || NONE}
+          setRestaurants={setRestaurants}
+          hideTitle
+          myLocation={me}
+          openId={openTarget && openTarget.kind === 'restaurant' ? openTarget.id : null}
+          onOpened={() => setOpenTarget(null)}
+        />
+      ) : null}
+
+      {segment === 'map' ? (
+        <View style={{ flex: 1 }}>
+          {autoStatus ? (
+            <Text style={styles.mapNote}>{autoStatus}</Text>
+          ) : items.length - pinnedCount > 0 ? (
+            <TouchableOpacity onPress={pinnable.length > 0 ? pinAll : undefined} activeOpacity={0.7}>
+              <Text style={styles.mapNote}>
+                {items.length - pinnedCount} not on the map yet.{' '}
+                {pinnable.length > 0
+                  ? 'Tap to try pinning from their addresses.'
+                  : 'Edit them and add an address to pin them.'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          <PlacesMap markers={markers} me={me} onOpen={openItem} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 },
+  locChip: { borderWidth: 1, borderColor: GOLD, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  locChipText: { color: GOLD, fontSize: 12, fontWeight: '800' },
+  pillScroll: { flexGrow: 0, flexShrink: 0 },
+  pillBar: { paddingHorizontal: 16, paddingBottom: 12, gap: 8 },
+  pill: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, backgroundColor: CARD, borderWidth: 1, borderColor: BORDER },
+  pillActive: { backgroundColor: GOLD, borderColor: GOLD },
+  pillText: { color: INK, fontSize: 13, fontWeight: '600' },
+  pillTextActive: { color: '#fff', fontWeight: '800' },
+  body: { padding: 16, paddingTop: 4, paddingBottom: 120 },
+  caption: { color: DIM, fontSize: 12, fontWeight: '700', letterSpacing: 0.5, marginBottom: 10 },
+  pinAll: { borderWidth: 1, borderColor: GOLD, borderRadius: 14, paddingVertical: 12, alignItems: 'center', marginBottom: 14 },
+  pinAllText: { color: GOLD, fontSize: 13, fontWeight: '800' },
+  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: CARD, borderRadius: 14, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: BORDER },
+  rowIcon: { width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  rowImg: { width: 52, height: 52, borderRadius: 14, marginRight: 12 },
+  bigCard: {
+    backgroundColor: CARD,
+    borderRadius: 20,
+    marginBottom: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  bigMedia: { height: 190, backgroundColor: '#000' },
+  bigImg: { width: '100%', height: '100%' },
+  bigImgEmpty: { alignItems: 'center', justifyContent: 'center' },
+  bigShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 120 },
+  bigTop: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  kindBadge: { borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
+  visitedBadge: { backgroundColor: 'rgba(46,158,91,0.92)', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
+  tagBadge: { backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
+  kindBadgeText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  bigTitleWrap: { position: 'absolute', left: 14, right: 14, bottom: 12 },
+  bigName: { color: '#fff', fontSize: 22, fontWeight: '800' },
+  bigSub: { color: 'rgba(255,255,255,0.8)', fontSize: 13, marginTop: 3 },
+  bigFoot: { padding: 14 },
+  bigFootRow: { flexDirection: 'row', alignItems: 'center' },
+  bigAddress: { flex: 1, color: DIM, fontSize: 12, marginRight: 10 },
+  bigDist: { color: GOLD, fontSize: 13, fontWeight: '800' },
+  bigPinned: { color: DIM, fontSize: 12, fontWeight: '700' },
+  bigNoPin: { color: DIM, fontSize: 12 },
+  rowName: { color: INK, fontSize: 15, fontWeight: '700' },
+  rowSub: { color: DIM, fontSize: 12, marginTop: 2 },
+  dist: { color: GOLD, fontSize: 14, fontWeight: '800' },
+  pinned: { fontSize: 13 },
+  noPin: { color: DIM, fontSize: 12 },
+  tag: { color: DIM, fontSize: 12, marginTop: 2 },
+  mapNote: { color: DIM, fontSize: 12, paddingHorizontal: 16, paddingBottom: 8 },
+});

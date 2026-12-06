@@ -30,6 +30,7 @@ import { RECIPES_THEME } from './pageThemes';
 import PageHeader from './PageHeader';
 import HomesteadScreen from './HomesteadScreen';
 import { shared, GOLD, ROSE, INK, DIM, CARD, BORDER } from './theme';
+import { matchIngredient } from './ingredientMatch';
 
 const INV_CATEGORIES = ['Seasonings', 'Meats', 'Pantry', 'Produce', 'Dairy', 'Other'];
 
@@ -156,37 +157,12 @@ function textMatchesIngredient(name, rawText, textWords) {
   return coreWord.length > 2 && textWords.includes(coreWord);
 }
 
-// Ported from the web app: fuzzy-matches an ingredient's text (or its
-// direct invItemId link) against what's currently in Inventory - and,
-// now, also against what's ready-to-harvest (or already harvested) in
-// the Homestead garden, so "what can I cook" accounts for what's
-// growing at home, not just what's in a cupboard.
+// Whether an ingredient is covered by what you have. All the matching
+// (similar names, synonyms, "similar but not the same") lives in
+// ingredientMatch.js so the list, the filter and the ingredient tracker
+// always agree.
 function ingredientHave(ing, inventory, gardenItems) {
-  if (ing.invItemId && inventory.some((inv) => inv.id === ing.invItemId)) {
-    return true;
-  }
-  // Deliberately no early `return false` when invItemId is set but
-  // missing: running out and restocking creates a brand new inventory
-  // id, and hard-failing here is what forced re-linking the same
-  // ingredient across every recipe. Fall through to name matching so a
-  // restocked item is recognised everywhere automatically.
-  const rawText = (ing.text || '').toLowerCase();
-  const textWords = rawText
-    .split(/[^a-z]+/)
-    .filter(Boolean)
-    .map(normalizeWord);
-  if (inventory.some((inv) => textMatchesIngredient(inv.name, rawText, textWords))) {
-    return true;
-  }
-  // Only "ready" or already-"harvested" garden items count as something
-  // you actually have in hand - a seedling still weeks from picking
-  // isn't something you can cook with tonight (see ingredientGrowingInfo
-  // below for surfacing that case separately).
-  return (gardenItems || []).some(
-    (g) =>
-      (g.status === 'ready' || g.status === 'harvested') &&
-      textMatchesIngredient(g.name, rawText, textWords)
-  );
+  return matchIngredient(ing, inventory, gardenItems).status === 'have';
 }
 
 // For an ingredient that isn't available yet, tells you whether it's at
@@ -594,84 +570,6 @@ export default function RecipesScreen({
   }
   const [linkNewPrice, setLinkNewPrice] = useState('');
 
-  // Ingredient confirmation via Kroger, offered right after a new
-  // recipe is added - reduces ambiguity about what an ingredient
-  // actually is ("2 cups flour" could match several real products) and
-  // stores the confirmed match on the ingredient for future use.
-  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
-  const [confirmRecipeId, setConfirmRecipeId] = useState(null);
-  const [confirmingIngredientId, setConfirmingIngredientId] = useState(null);
-  const [confirmSearchTerm, setConfirmSearchTerm] = useState('');
-
-  async function lookupKrogerForIngredient(ingredientId, text) {
-    const term = text.trim();
-    const zip = krogerZip.trim();
-    if (!zip) {
-      Alert.alert('Zip code required', 'Kroger prices are specific to a store location.');
-      return;
-    }
-    setConfirmingIngredientId(ingredientId);
-    setConfirmSearchTerm(term);
-    setKrogerLoading(true);
-    setKrogerError('');
-    setKrogerResults(null);
-    try {
-      const url = `${KROGER_WORKER_URL}?term=${encodeURIComponent(term)}&zip=${encodeURIComponent(zip)}`;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (!res.ok) {
-        setKrogerError(data.error || 'Lookup failed.');
-        return;
-      }
-      setKrogerResults(data.results || []);
-    } catch (e) {
-      setKrogerError('Could not reach the price lookup. Check your connection and try again.');
-    } finally {
-      setKrogerLoading(false);
-    }
-  }
-
-  function confirmIngredientMatch(recipeId, ingredientId, product) {
-    let ingredientText = '';
-    setRecipes((prev) =>
-      prev.map((r) => {
-        if (r.id !== recipeId) return r;
-        return {
-          ...r,
-          ingredients: (r.ingredients || []).map((ing) => {
-            if (ing.id !== ingredientId) return ing;
-            ingredientText = ing.text;
-            return {
-              ...ing,
-              krogerProductId: product.productId,
-              krogerDescription: product.description,
-              krogerPrice: product.promoPrice ?? product.regularPrice ?? null,
-            };
-          }),
-        };
-      })
-    );
-    // Remembered globally (same memory the inventory-link system already
-    // uses, keyed the same way) so confirming "flour" once applies to
-    // every other recipe that mentions flour, not just this one.
-    const key = ingredientMemoryKey(ingredientText);
-    if (key) {
-      setIngredientLinkMemory((prev) => ({
-        ...prev,
-        [key]: {
-          ...(prev[key] && typeof prev[key] === 'object' ? prev[key] : {}),
-          kroger: {
-            productId: product.productId,
-            description: product.description,
-            price: product.promoPrice ?? product.regularPrice ?? null,
-          },
-        },
-      }));
-    }
-    setConfirmingIngredientId(null);
-    setKrogerResults(null);
-  }
-
   const [cookModeOpen, setCookModeOpen] = useState(false);
   const [cookStepIndex, setCookStepIndex] = useState(0);
 
@@ -800,7 +698,7 @@ export default function RecipesScreen({
   // that mentions it from then on. Also applies remembered Kroger
   // confirmations the same way now, from the same shared memory.
   useEffect(() => {
-    const targetId = detailId || confirmRecipeId;
+    const targetId = detailId;
     if (!targetId) return;
     setRecipes((prev) =>
       prev.map((r) => {
@@ -843,7 +741,7 @@ export default function RecipesScreen({
       })
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detailId, confirmRecipeId]);
+  }, [detailId]);
 
   function openAdd() {
     setEditingId(null);
@@ -908,20 +806,6 @@ export default function RecipesScreen({
       setRecipes((prev) => [...prev, recipe]);
     }
     setModalOpen(false);
-
-    // Only offer confirmation for a brand-new recipe with real
-    // (non-header) ingredients - not on every edit, since re-editing an
-    // already-confirmed recipe would be a repetitive interruption.
-    if (!editingId) {
-      const realIngredients = ingredients.filter((i) => !i.isHeader);
-      if (realIngredients.length > 0) {
-        setConfirmRecipeId(recipe.id);
-        setConfirmingIngredientId(null);
-        setKrogerResults(null);
-        setKrogerError('');
-        setConfirmModalOpen(true);
-      }
-    }
   }
 
   function deleteRecipe() {
@@ -1091,6 +975,74 @@ export default function RecipesScreen({
   }
 
   const GRO_CATEGORIES = ['Seasonings', 'Meats', 'Pantry', 'Produce', 'Dairy', 'Other'];
+
+  // --- Ingredient tracker actions ---
+  // "Use it": confirm a similar match. Stored as a normal inventory link (and
+  // remembered by ingredient name) so every recipe with that ingredient
+  // picks it up from then on.
+  function confirmSimilar(ing, item) {
+    if (!detailRecipe) return;
+    setRecipes((prev) =>
+      prev.map((r) =>
+        r.id !== detailRecipe.id
+          ? r
+          : {
+              ...r,
+              ingredients: r.ingredients.map((i) => (i.id === ing.id ? { ...i, invItemId: item.id } : i)),
+            }
+      )
+    );
+    const key = ingredientMemoryKey(ing.text);
+    if (key) {
+      setIngredientLinkMemory((prev) => ({ ...prev, [key]: { id: item.id, name: item.name } }));
+    }
+  }
+
+  // "Not this": stop suggesting that inventory item for this ingredient.
+  function rejectSimilar(ing, item) {
+    if (!detailRecipe) return;
+    const name = String(item.name || '').toLowerCase().trim();
+    setRecipes((prev) =>
+      prev.map((r) =>
+        r.id !== detailRecipe.id
+          ? r
+          : {
+              ...r,
+              ingredients: r.ingredients.map((i) =>
+                i.id === ing.id ? { ...i, rejectedInv: [...(i.rejectedInv || []), name] } : i
+              ),
+            }
+      )
+    );
+  }
+
+  // Puts every ingredient the tracker says is missing on the grocery list,
+  // skipping anything already on it.
+  function addMissingToGroceries(list) {
+    const existing = new Set((groceries || []).map((g) => String(g.name || '').toLowerCase().trim()));
+    const fresh = [];
+    list.forEach((ing) => {
+      const name = guessInvNameFromIngredientText(ing.text);
+      const k = name.toLowerCase().trim();
+      if (!k || existing.has(k)) return;
+      existing.add(k);
+      fresh.push({
+        id: makeId('gy'),
+        name,
+        category: 'Pantry',
+        amount: '',
+        priceHistory: [],
+        image: null,
+        addedAt: Date.now(),
+      });
+    });
+    if (!fresh.length) {
+      Alert.alert('Already on your list', 'Everything missing is already on your grocery list.');
+      return;
+    }
+    setGroceries((prev) => [...prev, ...fresh]);
+    Alert.alert('Added', `${fresh.length} item${fresh.length === 1 ? '' : 's'} added to your grocery list.`);
+  }
 
   // --- Ingredient <-> Inventory linking ---
   function openIngredientLink(ingredientId) {
@@ -1644,12 +1596,40 @@ export default function RecipesScreen({
                   <>
                     {(() => {
                       const real = detailRecipe.ingredients.filter((i) => !i.isHeader);
-                      const have = real.filter((i) => ingredientHave(i, inventory, gardenItems)).length;
-                      const missing = real.length - have;
+                      const results = real.map((i) => ({
+                        ing: i,
+                        m: matchIngredient(i, inventory, gardenItems),
+                      }));
+                      const have = results.filter((r) => r.m.status === 'have').length;
+                      const similar = results.filter((r) => r.m.status === 'similar').length;
+                      const missingList = results.filter((r) => r.m.status === 'missing');
+                      const pct = real.length ? Math.round((have / real.length) * 100) : 0;
                       return (
-                        <View style={styles.summaryRow}>
-                          <Text style={styles.summaryHave}>{have} have</Text>
-                          <Text style={styles.summaryMissing}>{missing} missing</Text>
+                        <View style={styles.trackerCard}>
+                          <Text style={styles.trackerTitle}>🧾 Ingredient Tracker</Text>
+                          <View style={styles.trackerBar}>
+                            <View style={[styles.trackerBarFill, { width: pct + '%' }]} />
+                          </View>
+                          <View style={styles.summaryRow}>
+                            <Text style={styles.summaryHave}>{have} have</Text>
+                            {similar > 0 ? <Text style={styles.summarySimilar}>{similar} similar</Text> : null}
+                            <Text style={styles.summaryMissing}>{missingList.length} missing</Text>
+                          </View>
+                          <Text style={styles.trackerHint}>
+                            {missingList.length === 0 && similar === 0
+                              ? 'You have everything - ready to cook.'
+                              : 'Matched against your Inventory. Similar items need one tap to confirm.'}
+                          </Text>
+                          {missingList.length > 0 ? (
+                            <TouchableOpacity
+                              style={styles.trackerBtn}
+                              onPress={() => addMissingToGroceries(missingList.map((r) => r.ing))}
+                            >
+                              <Text style={styles.trackerBtnText}>
+                                🛒 Add {missingList.length} missing to grocery list
+                              </Text>
+                            </TouchableOpacity>
+                          ) : null}
                         </View>
                       );
                     })()}
@@ -1661,10 +1641,10 @@ export default function RecipesScreen({
                           </Text>
                         );
                       }
-                      const have = ingredientHave(ing, inventory, gardenItems);
+                      const m = matchIngredient(ing, inventory, gardenItems);
                       const stock = ingredientStockInfo(ing, inventory);
-                      const low = stock && stock.low;
-                      const growing = !have ? ingredientGrowingInfo(ing, gardenItems) : null;
+                      const low = m.status === 'have' && stock && stock.low;
+                      const growing = m.status !== 'have' ? ingredientGrowingInfo(ing, gardenItems) : null;
                       return (
                         <TouchableOpacity
                           key={ing.id}
@@ -1676,6 +1656,25 @@ export default function RecipesScreen({
                               {ing.invItemId ? '🔗 ' : ''}
                               {ing.text}
                             </Text>
+                            {m.status === 'have' && m.item ? (
+                              <Text style={styles.ingMatchHave}>
+                                ✓ Using {m.item.name}
+                                {m.via === 'garden' ? ' (from your garden)' : ''}
+                              </Text>
+                            ) : null}
+                            {m.status === 'similar' && m.item ? (
+                              <View>
+                                <Text style={styles.ingMatchSimilar}>≈ Similar: {m.item.name}</Text>
+                                <View style={styles.ingSimRow}>
+                                  <TouchableOpacity onPress={() => confirmSimilar(ing, m.item)}>
+                                    <Text style={styles.ingSimYes}>Use it</Text>
+                                  </TouchableOpacity>
+                                  <TouchableOpacity onPress={() => rejectSimilar(ing, m.item)}>
+                                    <Text style={styles.ingSimNo}>Not this</Text>
+                                  </TouchableOpacity>
+                                </View>
+                              </View>
+                            ) : null}
                             {growing ? (
                               <Text style={styles.ingGrowingHint}>
                                 🌱 Growing in your garden
@@ -1686,10 +1685,17 @@ export default function RecipesScreen({
                           <Text
                             style={[
                               styles.ingBadge,
-                              { color: !have || low ? ROSE : '#2e9e5b' },
+                              {
+                                color:
+                                  m.status === 'have' && !low
+                                    ? '#2e9e5b'
+                                    : m.status === 'similar'
+                                    ? '#97ce4c'
+                                    : ROSE,
+                              },
                             ]}
                           >
-                            {!have ? 'Missing' : low ? 'Low' : 'Have'}
+                            {m.status === 'have' ? (low ? 'Low' : 'Have') : m.status === 'similar' ? 'Similar' : 'Missing'}
                           </Text>
                         </TouchableOpacity>
                       );
@@ -2296,7 +2302,7 @@ export default function RecipesScreen({
               maxLength={5}
             />
             <TouchableOpacity
-              style={[styles.saveBtn, { backgroundColor: '#232d3a', marginTop: 10 }]}
+              style={[styles.saveBtn, { backgroundColor: '#13221d', marginTop: 10 }]}
               onPress={lookupKrogerPrice}
               disabled={krogerLoading}
             >
@@ -2465,195 +2471,6 @@ export default function RecipesScreen({
         })()}
       </Modal>
 
-      {/* Confirm ingredients via Kroger - offered after adding a new recipe */}
-      <Modal
-        visible={confirmModalOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setConfirmModalOpen(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.sheet}>
-            <ScrollView>
-              <Text style={styles.sheetTitle}>Confirm Ingredients</Text>
-              <Text style={{ color: DIM, fontSize: 12, marginBottom: 12 }}>
-                Match each ingredient to a real Kroger product to clear up any ambiguity, and to
-                make pricing/inventory linking faster later. Entirely optional - skip any you don't
-                want to confirm now.
-              </Text>
-              <Text style={styles.label}>Your zip code</Text>
-              <TextInput
-                style={styles.input}
-                value={krogerZip}
-                onChangeText={setKrogerZip}
-                placeholder="Zip code"
-                placeholderTextColor="#9aa5b1"
-                keyboardType="number-pad"
-                maxLength={5}
-              />
-              {(() => {
-                const recipe = recipes.find((r) => r.id === confirmRecipeId);
-                const realIngredients = (recipe?.ingredients || []).filter((i) => !i.isHeader);
-                return realIngredients.map((ing) => {
-                  const isExpanded = confirmingIngredientId === ing.id;
-                  return (
-                    <View key={ing.id} style={{ marginTop: 14 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                        <Text style={{ color: INK, fontSize: 14, flex: 1 }}>{ing.text}</Text>
-                        {ing.krogerDescription ? (
-                          <Text style={{ color: '#4fb894', fontSize: 12 }}>✓ Confirmed</Text>
-                        ) : null}
-                      </View>
-                      {ing.krogerDescription ? (
-                        <Text style={{ color: DIM, fontSize: 12, marginTop: 2 }}>
-                          Matched: {ing.krogerDescription}
-                          {ing.krogerPrice != null ? ` · $${Number(ing.krogerPrice).toFixed(2)}` : ''}
-                        </Text>
-                      ) : null}
-                      <TouchableOpacity
-                        style={{ marginTop: 6 }}
-                        onPress={() => {
-                          if (isExpanded) {
-                            setConfirmingIngredientId(null);
-                            setKrogerResults(null);
-                          } else {
-                            lookupKrogerForIngredient(ing.id, guessInvNameFromIngredientText(ing.text));
-                          }
-                        }}
-                      >
-                        <Text style={{ color: GOLD, fontSize: 13, fontWeight: '700' }}>
-                          {ing.krogerDescription
-                            ? 'Search again'
-                            : isExpanded
-                            ? 'Cancel search'
-                            : 'Confirm via Kroger'}
-                        </Text>
-                      </TouchableOpacity>
-                      {isExpanded ? (
-                        <View style={{ marginTop: 8 }}>
-                          <TextInput
-                            style={styles.input}
-                            value={confirmSearchTerm}
-                            onChangeText={setConfirmSearchTerm}
-                            placeholder="Search term"
-                            placeholderTextColor="#9aa5b1"
-                          />
-                          <TouchableOpacity
-                            style={[styles.saveBtn, { backgroundColor: '#232d3a', marginTop: 8 }]}
-                            onPress={() => lookupKrogerForIngredient(ing.id, confirmSearchTerm)}
-                            disabled={krogerLoading}
-                          >
-                            <Text style={[styles.saveBtnText, { color: GOLD }]}>
-                              {krogerLoading ? 'Checking...' : 'Search Kroger'}
-                            </Text>
-                          </TouchableOpacity>
-                          {krogerError ? (
-                            <Text style={{ color: ROSE, fontSize: 12, marginTop: 8 }}>{krogerError}</Text>
-                          ) : null}
-                          {krogerResults && krogerResults.length === 0 ? (
-                            <Text style={{ color: DIM, fontSize: 12, marginTop: 8 }}>
-                              No matching products found.
-                            </Text>
-                          ) : null}
-                          {krogerResults && krogerResults.length > 0
-                            ? krogerResults.map((r) => {
-                                const shown = r.promoPrice ?? r.regularPrice;
-                                return (
-                                  <TouchableOpacity
-                                    key={r.productId}
-                                    style={{
-                                      flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-                                      paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: BORDER,
-                                    }}
-                                    onPress={() => confirmIngredientMatch(confirmRecipeId, ing.id, r)}
-                                  >
-                                    <View style={{ flex: 1, marginRight: 8 }}>
-                                      <Text style={{ color: INK, fontSize: 13 }}>{r.description}</Text>
-                                      {r.size ? <Text style={{ color: DIM, fontSize: 11 }}>{r.size}</Text> : null}
-                                    </View>
-                                    <Text style={{ color: GOLD, fontSize: 14, fontWeight: '700' }}>
-                                      {shown != null ? `$${Number(shown).toFixed(2)}` : '—'}
-                                    </Text>
-                                  </TouchableOpacity>
-                                );
-                              })
-                            : null}
-
-                          <View style={{ height: 1, backgroundColor: BORDER, marginVertical: 12 }} />
-                          <TouchableOpacity
-                            style={[styles.saveBtn, { backgroundColor: '#232d3a' }]}
-                            onPress={() => comparePricesAcrossStores(confirmSearchTerm)}
-                            disabled={pricesLoading}
-                          >
-                            <Text style={[styles.saveBtnText, { color: GOLD }]}>
-                              {pricesLoading ? 'Comparing (can take up to a minute)...' : 'Compare Prices (Kroger/Walmart/Amazon/HEB/Fiesta)'}
-                            </Text>
-                          </TouchableOpacity>
-                          {pricesError ? (
-                            <Text style={{ color: ROSE, fontSize: 12, marginTop: 8 }}>{pricesError}</Text>
-                          ) : null}
-                          {pricesResults && pricesResults.length === 0 ? (
-                            <Text style={{ color: DIM, fontSize: 12, marginTop: 8 }}>
-                              No listings found at Kroger, Walmart, Amazon, HEB, or Fiesta for that search.
-                            </Text>
-                          ) : null}
-                          {pricesResults && pricesResults.length > 0
-                            ? pricesResults.map((offer, i) => (
-                                <View
-                                  key={`${offer.seller}-${i}`}
-                                  style={{
-                                    paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: BORDER,
-                                  }}
-                                >
-                                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <TouchableOpacity
-                                      style={{ flex: 1, marginRight: 8 }}
-                                      onPress={() => offer.url && Linking.openURL(offer.url)}
-                                    >
-                                      <Text style={{ color: '#6db8f2', fontSize: 13, fontWeight: '600' }}>
-                                        {offer.seller}
-                                      </Text>
-                                      <Text style={{ color: DIM, fontSize: 11 }}>{offer.product_title}</Text>
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                      onPress={() => {
-                                        if (offer.price != null) {
-                                          confirmIngredientMatch(confirmRecipeId, ing.id, {
-                                            productId: `priceapi-${offer.seller}-${i}`,
-                                            description: `${offer.product_title} (${offer.seller})`,
-                                            regularPrice: offer.price,
-                                            promoPrice: null,
-                                          });
-                                        }
-                                      }}
-                                    >
-                                      <Text style={{ color: GOLD, fontSize: 14, fontWeight: '700' }}>
-                                        {offer.price != null ? `$${Number(offer.price).toFixed(2)}` : '—'}
-                                      </Text>
-                                    </TouchableOpacity>
-                                  </View>
-                                  {offer.stock_status ? (
-                                    <Text style={{ color: DIM, fontSize: 10, marginTop: 2 }}>{offer.stock_status}</Text>
-                                  ) : null}
-                                </View>
-                              ))
-                            : null}
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                });
-              })()}
-              <TouchableOpacity
-                style={[styles.saveBtn, { marginTop: 20 }]}
-                onPress={() => setConfirmModalOpen(false)}
-              >
-                <Text style={styles.saveBtnText}>Done</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -2700,13 +2517,13 @@ const styles = StyleSheet.create({
   },
   recipeFilterChipSel: { backgroundColor: GOLD, borderColor: GOLD },
   recipeFilterChipText: { fontSize: 12, fontWeight: '600', color: DIM },
-  recipeFilterChipTextSel: { color: '#fff' },
+  recipeFilterChipTextSel: { color: '#0a1503' },
   thumbPlaceholder: {
     // Warm tint pulled from the page's own accent rather than the
     // generic blue-grey this used to borrow from another screen - that
     // mismatch against the amber Recipes theme was part of what read as
     // "not professional" here.
-    backgroundColor: 'rgba(217,164,65,0.14)',
+    backgroundColor: 'rgba(151,206,76,0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2788,7 +2605,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
   },
-  staplesBuyBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  staplesBuyBtnText: { color: '#0a1503', fontSize: 13, fontWeight: '700' },
 
   // Pantry inventory "Use These First" (spoiling soon) banner
   spoilBlock: { borderWidth: 1, borderColor: ROSE },
@@ -2798,7 +2615,7 @@ const styles = StyleSheet.create({
 
   // Groceries -> Homestead preserving hint
   preserveHintRow: { paddingLeft: 52, paddingBottom: 8, marginTop: -4 },
-  preserveHintText: { fontSize: 11.5, color: '#d9a441', fontStyle: 'italic' },
+  preserveHintText: { fontSize: 11.5, color: '#97ce4c', fontStyle: 'italic' },
 
   // Detail-modal ingredient row: garden "growing" hint
   ingGrowingHint: { fontSize: 11.5, color: '#4fb894', marginTop: 2 },
@@ -2818,7 +2635,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  fabText: { color: '#fff', fontSize: 30, fontWeight: '400', marginTop: -2 },
+  fabText: { color: '#0a1503', fontSize: 30, fontWeight: '400', marginTop: -2 },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.4)',
@@ -2841,7 +2658,7 @@ const styles = StyleSheet.create({
   editLink: { color: GOLD, fontWeight: '700', fontSize: 14 },
   hero: { width: '100%', height: 180, borderRadius: 14, marginBottom: 12 },
   linkBtn: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 10,
     paddingVertical: 12,
     paddingHorizontal: 14,
@@ -2849,6 +2666,26 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   linkBtnText: { fontSize: 14, color: INK, fontWeight: '600' },
+  trackerCard: {
+    backgroundColor: '#0b1411',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  trackerTitle: { color: INK, fontSize: 15, fontWeight: '800', marginBottom: 10 },
+  trackerBar: { height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden', marginBottom: 10 },
+  trackerBarFill: { height: '100%', borderRadius: 4, backgroundColor: '#2e9e5b' },
+  trackerHint: { color: DIM, fontSize: 12, lineHeight: 17 },
+  trackerBtn: { marginTop: 12, borderWidth: 1, borderColor: GOLD, borderRadius: 12, paddingVertical: 11, alignItems: 'center' },
+  trackerBtnText: { color: GOLD, fontSize: 13, fontWeight: '800' },
+  summarySimilar: { color: '#97ce4c', fontWeight: '700', fontSize: 13, marginRight: 16 },
+  ingMatchHave: { fontSize: 11.5, color: '#4fb894', marginTop: 2 },
+  ingMatchSimilar: { fontSize: 12, color: '#97ce4c', marginTop: 3, fontWeight: '600' },
+  ingSimRow: { flexDirection: 'row', marginTop: 4 },
+  ingSimYes: { color: GOLD, fontSize: 12, fontWeight: '800', marginRight: 18, paddingVertical: 4 },
+  ingSimNo: { color: DIM, fontSize: 12, fontWeight: '700', paddingVertical: 4 },
   summaryRow: { flexDirection: 'row', gap: 16, marginBottom: 10 },
   summaryHave: { color: '#2e9e5b', fontWeight: '700', fontSize: 13, marginRight: 16 },
   summaryMissing: { color: ROSE, fontWeight: '700', fontSize: 13 },
@@ -2909,11 +2746,11 @@ const styles = StyleSheet.create({
     marginRight: 10,
     marginTop: 1,
   },
-  noteStepNumText: { color: '#fff', fontSize: 11, fontWeight: '800' },
+  noteStepNumText: { color: '#0a1503', fontSize: 11, fontWeight: '800' },
   noteStepText: { flex: 1, fontSize: 14, color: INK, lineHeight: 20 },
   label: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
   input: {
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -2934,13 +2771,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
-    backgroundColor: '#232d3a',
+    backgroundColor: '#13221d',
     marginRight: 8,
     marginBottom: 8,
   },
   catChipSel: { backgroundColor: GOLD },
   catChipText: { fontSize: 13, color: INK },
-  catChipTextSel: { color: '#fff', fontWeight: '600' },
+  catChipTextSel: { color: '#0a1503', fontWeight: '600' },
   saveBtn: {
     backgroundColor: GOLD,
     borderRadius: 12,
@@ -2948,7 +2785,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 20,
   },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
   deleteBtn: { paddingVertical: 12, alignItems: 'center', marginTop: 8 },
   deleteBtnText: { color: ROSE, fontSize: 14, fontWeight: '600' },
   cancelBtn: { paddingVertical: 10, alignItems: 'center', marginTop: 2 },
@@ -3013,6 +2850,6 @@ const styles = StyleSheet.create({
   },
   cookNavBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
   cookNavBtnPrimary: { backgroundColor: GOLD },
-  cookNavBtnTextPrimary: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  cookNavBtnTextPrimary: { color: '#0a1503', fontWeight: '700', fontSize: 15 },
 });
 
