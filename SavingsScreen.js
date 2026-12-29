@@ -147,6 +147,7 @@ export default function SavingsScreen({
   buylist,
   buylistCategories,
   trips,
+  onOpenBuylist,
 }) {
   const [section, setSection] = useState('overview');
   const scrollRef = useRef(null);
@@ -808,11 +809,16 @@ export default function SavingsScreen({
             ) : (
               shownWishGroups.map((g) => (
                 <View key={g.key} style={shared.block}>
-                  <View style={styles.wishGroupHead}>
+                  <TouchableOpacity
+                    style={styles.wishGroupHead}
+                    activeOpacity={onOpenBuylist ? 0.7 : 1}
+                    onPress={() => onOpenBuylist && onOpenBuylist(g.key === 'none' ? 'all' : g.key)}
+                  >
                     <View style={[styles.wishDot, { backgroundColor: g.color || DIM }]} />
                     <Text style={styles.wishGroupName}>{g.name}</Text>
                     <Text style={styles.wishGroupTotal}>{money(g.total)}</Text>
-                  </View>
+                    {onOpenBuylist ? <Text style={styles.wishChevron}>›</Text> : null}
+                  </TouchableOpacity>
                   {g.items.map((it) => {
                     const price = priceNum(it.price);
                     const months = free > 0 && price > 0 ? Math.ceil(price / free) : null;
@@ -820,10 +826,8 @@ export default function SavingsScreen({
                       <TouchableOpacity
                         key={it.id}
                         style={styles.wishRow}
-                        activeOpacity={it.url ? 0.7 : 1}
-                        onPress={() => {
-                          if (it.url) Linking.openURL(it.url);
-                        }}
+                        activeOpacity={onOpenBuylist ? 0.7 : 1}
+                        onPress={() => onOpenBuylist && onOpenBuylist(it.categoryId || 'all')}
                       >
                         {it.image ? (
                           <Image source={{ uri: it.image }} style={styles.wishImg} />
@@ -845,14 +849,30 @@ export default function SavingsScreen({
                         <Text style={[styles.wishPrice, price <= 0 && styles.wishPriceNone]}>
                           {price > 0 ? money(price) : 'No price'}
                         </Text>
+                        {it.url ? (
+                          <TouchableOpacity
+                            onPress={() => Linking.openURL(it.url)}
+                            hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+                            style={styles.wishLinkBtn}
+                          >
+                            <Text style={styles.wishLinkText}>🔗</Text>
+                          </TouchableOpacity>
+                        ) : null}
                       </TouchableOpacity>
                     );
                   })}
                 </View>
               ))
             )}
+            {onOpenBuylist ? (
+              <TouchableOpacity style={styles.wishOpenBtn} onPress={() => onOpenBuylist('all')}>
+                <Text style={styles.wishOpenText}>🛍️  Open Buylist</Text>
+              </TouchableOpacity>
+            ) : null}
             {wishItems.length > 0 ? (
-              <Text style={styles.wishHint}>Add or edit items in the Buylist tab. Tap an item to open its link.</Text>
+              <Text style={styles.wishHint}>
+                Tap an item or category to open it in the Buylist. 🔗 opens the product page.
+              </Text>
             ) : null}
           </>
         )}
@@ -1371,6 +1391,21 @@ const styles = StyleSheet.create({
   wishPrice: { color: INK, fontSize: 15, fontWeight: '800', marginLeft: 10 },
   wishPriceNone: { color: DIM, fontSize: 12, fontWeight: '600' },
   wishEmpty: { color: DIM, fontSize: 13, lineHeight: 19 },
+  wishChevron: { color: DIM, fontSize: 22, marginLeft: 8, marginTop: -2 },
+  wishLinkBtn: { marginLeft: 10, paddingHorizontal: 2 },
+  wishLinkText: { fontSize: 17 },
+  wishOpenBtn: {
+    alignSelf: 'center',
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: BORDER,
+    backgroundColor: CARD,
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  wishOpenText: { color: INK, fontSize: 14, fontWeight: '700' },
   wishHint: { color: DIM, fontSize: 12, textAlign: 'center', marginTop: 4, marginBottom: 8 },
   goalsEmpty: {
     alignItems: 'center', paddingVertical: 18, paddingHorizontal: 12,

@@ -89,6 +89,11 @@ function cardProgress(card) {
   return { total, done, pct };
 }
 
+// The Roadmap "game" (the Realm world map) is parked for now so the focus
+// is the roadmaps themselves. Flip this to true to bring it back exactly
+// as it was.
+const SHOW_GAME = false;
+
 export default function RoadmapsScreen({
   cards,
   setCards,
@@ -660,20 +665,58 @@ export default function RoadmapsScreen({
     // that doesn't have an in-game equivalent yet, kept reachable from
     // inside the game (via onManageCards) rather than being the default
     // landing screen, and rather than being deleted outright.
-    if (manageCardsOpen) {
+    if (!SHOW_GAME || manageCardsOpen) {
       return (
         <View style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={shared.container}>
-            <TouchableOpacity onPress={() => setManageCardsOpen(false)} style={{ marginBottom: 8 }}>
-              <Text style={{ color: GOLD, fontSize: 15, fontWeight: '700' }}>‹ Back to the game</Text>
-            </TouchableOpacity>
+            {SHOW_GAME ? (
+              <TouchableOpacity onPress={() => setManageCardsOpen(false)} style={{ marginBottom: 8 }}>
+                <Text style={{ color: GOLD, fontSize: 15, fontWeight: '700' }}>‹ Back to the game</Text>
+              </TouchableOpacity>
+            ) : null}
             <PageHeader theme={ROADMAPS_THEME} title="Roadmaps" />
-            <Text style={shared.tagline}>Quests you're working toward</Text>
+            <Text style={shared.tagline}>Guides to follow and goals you're working toward</Text>
+
+            <Text style={styles.lpLabel}>GUIDES</Text>
+            {ROADMAP_GUIDES.map((g) => {
+              const total = guideStepCount(g);
+              const done = guideDoneCount(g, guideProgress);
+              const pct = total ? Math.round((done / total) * 100) : 0;
+              return (
+                <TouchableOpacity
+                  key={g.id}
+                  style={styles.lpGuideRow}
+                  onPress={() => setOpenGuideId(g.id)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.lpGuideIcon}>{g.icon}</Text>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.cardTitle}>{g.name}</Text>
+                    <Text style={styles.lpGuideTag} numberOfLines={2}>
+                      {g.tagline}
+                    </Text>
+                    <View style={styles.barTrack}>
+                      <View style={[styles.barFill, { width: `${pct}%`, backgroundColor: GOLD }]} />
+                    </View>
+                    <Text style={styles.cardMeta}>
+                      {pct}% complete • {done}/{total} steps
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+
+            <View style={styles.lpHead}>
+              <Text style={[styles.lpLabel, { marginTop: 0, flex: 1 }]}>YOUR ROADMAPS</Text>
+              <TouchableOpacity onPress={openCardAdd} style={styles.lpNewBtn}>
+                <Text style={styles.lpNewText}>＋ New</Text>
+              </TouchableOpacity>
+            </View>
 
             {cards.length === 0 ? (
               <View style={shared.block}>
                 <Text style={shared.tagline}>
-                  Roadmaps are built into the app — open one above to work through it.
+                  No roadmaps of your own yet. Tap ＋ New to make one - hold a card later to edit it.
                 </Text>
               </View>
             ) : (
@@ -1507,6 +1550,22 @@ export default function RoadmapsScreen({
 }
 
 const styles = StyleSheet.create({
+  lpLabel: { color: DIM, fontSize: 12, fontWeight: '800', letterSpacing: 1, marginTop: 6, marginBottom: 8 },
+  lpHead: { flexDirection: 'row', alignItems: 'center', marginTop: 14, marginBottom: 8 },
+  lpGuideRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: CARD,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: BORDER,
+    padding: 14,
+    marginBottom: 10,
+  },
+  lpGuideIcon: { fontSize: 30 },
+  lpGuideTag: { color: DIM, fontSize: 12.5, marginTop: 2, marginBottom: 4 },
+  lpNewBtn: { backgroundColor: GOLD, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 7 },
+  lpNewText: { color: '#0a1503', fontSize: 13.5, fontWeight: '800' },
   plaque: {
     backgroundColor: '#1c2b3a',
     borderRadius: 16,

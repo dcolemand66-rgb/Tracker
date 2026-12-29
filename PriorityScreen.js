@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScrollView, View, Text, TouchableOpacity, Image, StyleSheet, Alert } from 'react-native';
 import { shared, GOLD, INK, DIM, BORDER } from './theme';
-import { estimateCompletion, catLabel } from './trackerMath';
+import { catLabel } from './trackerMath';
 
 function formatCompletedDate(ts) {
   if (!ts) return '';
@@ -9,16 +9,10 @@ function formatCompletedDate(ts) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-// What should I focus on next, pulled from what's already ranking
-// itself in the Tracker (fastest to finish) rather than a separate
-// system you have to opt into per habit.
+// Finished archive. The "fastest to finish" ranking that used to sit
+// above this moved into the Tracker list itself (Sort: Priority), so
+// there's no second tab to check before knowing what to pick up next.
 export default function PriorityScreen({ habits, items, categories, setItems, onOpenHabit, onOpenTrackerItem }) {
-  const finishItems = (items || [])
-    .filter((it) => !it.archived) // Finished/archived items have their own screen now.
-    .map((it) => ({ item: it, completion: estimateCompletion(it, categories || []) }))
-    .filter((x) => x.completion)
-    .sort((a, b) => a.completion.remainingPercent - b.completion.remainingPercent);
-
   const finishedItems = (items || [])
     .filter((it) => it.archived)
     .sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
@@ -45,50 +39,14 @@ export default function PriorityScreen({ habits, items, categories, setItems, on
 
   return (
     <ScrollView contentContainerStyle={shared.container}>
-      <Text style={shared.h1}>🎯 Priority</Text>
-      <Text style={shared.tagline}>What's closest to done, ranked automatically.</Text>
+      <Text style={shared.h1}>🏁 Finished</Text>
+      <Text style={shared.tagline}>
+        Everything you've completed. Priority ranking now lives right in the Tracker.
+      </Text>
 
       <View style={shared.block}>
         <View style={shared.blockHead}>
-          <Text style={shared.blockTitle}>Tracker — Fastest to Finish</Text>
-        </View>
-        {finishItems.length === 0 ? (
-          <Text style={shared.tagline}>
-            Nothing with a Current/Total set yet. Add progress on something in the Tracker and
-            it'll rank itself here automatically.
-          </Text>
-        ) : (
-          finishItems.map(({ item, completion }) => (
-            <TouchableOpacity
-              key={item.id}
-              style={styles.row}
-              onPress={() => onOpenTrackerItem && onOpenTrackerItem(item.id)}
-            >
-              <View style={styles.thumb}>
-                {item.image ? (
-                  <Image source={{ uri: item.image }} style={styles.thumbImg} resizeMode="cover" />
-                ) : (
-                  <Text style={styles.thumbLetter}>{(item.title || '?').charAt(0).toUpperCase()}</Text>
-                )}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rowTitle}>{item.title}</Text>
-                <Text style={styles.rowSub}>{catLabel(categories || [], item.category)}</Text>
-              </View>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>
-                  {completion.remainingPercent}% left
-                  {completion.days ? ` · ~${completion.days}d` : ''}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          ))
-        )}
-      </View>
-
-      <View style={shared.block}>
-        <View style={shared.blockHead}>
-          <Text style={shared.blockTitle}>🏁 Finished</Text>
+          <Text style={shared.blockTitle}>Completed</Text>
         </View>
         {finishedItems.length === 0 ? (
           <Text style={shared.tagline}>

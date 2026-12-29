@@ -89,6 +89,22 @@ export function daysUntilRelease(releaseDate) {
   return Math.round((target - startOfToday) / (24 * 60 * 60 * 1000));
 }
 
+// Whole days until the LAST episode of a weekly-release show airs
+// (episode 1's date + one week per remaining episode). Returns null when
+// there's no air date / total, and null once the finale has already aired -
+// a finished-airing show has no countdown to show. 0 means it airs today.
+export function daysUntilFinale(airDate, epTotal) {
+  const total = Number(epTotal) || 0;
+  if (!airDate || total <= 0) return null;
+  const start = new Date(airDate + 'T00:00:00');
+  if (isNaN(start.getTime())) return null;
+  const finale = new Date(start.getTime() + (total - 1) * 7 * 24 * 60 * 60 * 1000);
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((finale - startOfToday) / (24 * 60 * 60 * 1000));
+  return days >= 0 ? days : null;
+}
+
 export function releasedEpisodeCount(airDate, epTotal) {
   const total = Number(epTotal) || 0;
   if (!airDate || total <= 0) return null;
@@ -128,10 +144,11 @@ export function estimateCompletion(item, categories) {
   if (isGameCategory(categories, item.category)) {
     current = Number(item.gamePercent) || 0;
     total = 100;
-  } else if (isMangaCategory(categories, item.category)) {
-    current = Number(item.progressCurrent) || 0;
-    total = Number(item.progressTotal) || 0;
   } else {
+    // Manga reads epCurrent/epTotal just like episodes - that's what the
+    // Add/Edit form and the +/- steppers actually write to. This used to
+    // read progressCurrent/progressTotal (the game trophy fields), so
+    // manga never had a completion and silently never ranked.
     current = Number(item.epCurrent) || 0;
     total = Number(item.epTotal) || 0;
   }

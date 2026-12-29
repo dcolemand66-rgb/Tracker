@@ -1,0 +1,11 @@
+--- CalendarScreen.js	2026-12-25 06:14:16.426572016 +0000
++++ CalendarScreen.js	2026-12-27 16:43:28.583957757 +0000
+@@ -252,7 +252,7 @@
+       <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+         <View style={{ flex: 1 }}>
+           <Text style={shared.h1}>Calendar</Text>
+-          <Text style={shared.tagline}>
++          <Text style={[shared.tagline, { marginBottom: 14 }]}>
+             {dateLabel} • {timeLabel}
+           </Text>
+         </View>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ScrollView,
   View,
@@ -10,13 +10,18 @@ import {
   StyleSheet,
   Alert,
   Linking,
+  Animated,
+  PanResponder,
+  Pressable,
 } from 'react-native';
 import { pickCompressedImage } from './imagePicker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { shared, GOLD, ROSE, INK, DIM, CARD, BORDER } from './theme';
 import { TRACKER_THEME } from './pageThemes';
 import PageHeader from './PageHeader';
-import TrackerCard from './TrackerCard';
+import TrackerRow from './TrackerRow';
+import TrackerSimpleRow from './TrackerSimpleRow';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   isEpisodicCategory,
@@ -26,6 +31,7 @@ import {
   catLabel,
   catColor,
   appendProgressLog,
+  estimateCompletion,
   EPISODIC_LABELS,
   MANGA_LABELS,
   GAME_LABELS,
@@ -73,12 +79,28 @@ const CAT_COLORS = [
 ];
 
 export default function TrackerScreen({ items, setItems, categories, setCategories, initialFilter }) {
-  const [activeFilter, setActiveFilter] = useState('all');
+  // Multi-select: an empty list means "everything". Picking Anime + Manga
+  // shows them as ONE merged list instead of two separate sections.
+  // 'coming_soon' is allowed in the list too, as a status rather than a category.
+  const [activeFilters, setActiveFilters] = useState([]);
   const [hasAppliedDefault, setHasAppliedDefault] = useState(false);
   const [activeSub, setActiveSub] = useState('all'); // 'all' | 'coming_soon' | 'in_progress'
+  // 'priority' = closest to done first (the old Priority tab, now built in)
+  // Starts on Recent - Priority ranking is something you switch on, not the default.
+  const [sortMode, setSortMode] = useState('recent'); // 'priority' | 'recent' | 'az'
+  // 'simple' (flat text list - the default) or 'detailed' (poster rows with
+  // a drag bar). Remembered between launches.
+  const [viewMode, setViewMode] = useState('simple');
+  useEffect(() => {
+    AsyncStorage.getItem('tracker_view_mode')
+      .then((v) => {
+        if (v === 'simple' || v === 'detailed') setViewMode(v);
+      })
+      .catch(() => {});
+  }, []);
   useEffect(() => {
     if (initialFilter && initialFilter !== 'all') {
-      setActiveFilter(initialFilter);
+      setActiveFilters([initialFilter]);
       setHasAppliedDefault(true);
       return;
     }
@@ -89,20 +111,29 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
       const anime =
         categories.find((c) => c.id === 'anime') ||
         categories.find((c) => c.label.toLowerCase().includes('anime'));
-      if (anime) setActiveFilter(anime.id);
+      if (anime) setActiveFilters([anime.id]);
       setHasAppliedDefault(true);
     }
   }, [initialFilter, categories, hasAppliedDefault]);
 
+  function toggleFilter(id) {
+    setActiveFilters((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setActiveSub('all');
+  }
+
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
-  const [filterDraft, setFilterDraft] = useState({ category: 'all', sub: 'all' });
+  const [filterDraft, setFilterDraft] = useState({ categories: [], sub: 'all', sort: 'recent', view: 'simple' });
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState(emptyDraft());
   const [epModalId, setEpModalId] = useState(null);
+  const [epModalMode, setEpModalMode] = useState('anime'); // 'anime' | 'manga' (linked manga)
+  useEffect(() => {
+    setEpModalMode('anime');
+  }, [epModalId]);
   const [showReleaseDatePicker, setShowReleaseDatePicker] = useState(false);
   const [showAirDatePicker, setShowAirDatePicker] = useState(false);
 
@@ -117,6 +148,7 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
       mediaUrl: '',
       epCurrent: '',
       epTotal: '',
+      linkedMangaId: '',
       airDate: '',
       gamePercent: '',
       progressLabel: '',
@@ -146,6 +178,7 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
       mediaUrl: item.mediaUrl || '',
       epCurrent: item.epCurrent ? String(item.epCurrent) : '',
       epTotal: item.epTotal ? String(item.epTotal) : '',
+      linkedMangaId: item.linkedMangaId || '',
       airDate: item.airDate || '',
       gamePercent: item.gamePercent ? String(item.gamePercent) : '',
       progressLabel: item.progressLabel || '',
@@ -194,6 +227,8 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
       mediaUrl: draft.mediaUrl.trim(),
       epCurrent: Number(draft.epCurrent) || 0,
       epTotal: Number(draft.epTotal) || 0,
+      // Links an anime/TV title to an existing Manga entry (the row's Anime | Manga switch).
+      linkedMangaId: isEpisodicCategory(categories, draft.category) && !isManga ? draft.linkedMangaId || '' : '',
       airDate: draft.airDate.trim(),
       watched: isMovieCategory(categories, draft.category) ? !!draft.watched : false,
       gamePercent:
@@ -379,6 +414,125 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
     }
   }
 
+  // ---- Fast path used by the row's -1/+1 buttons -------------------------
+  // The row already shows the new number instantly; these just save it.
+  // They take the absolute new value (not a delta), so several quick taps
+  // in a row can never be lost to a stale copy of the item.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  function setEpisodeValue(item, next) {
+    const cur = itemsRef.current.find((i) => i.id === item.id) || item;
+    const wasComplete = cur.epTotal > 0 && (Number(cur.epCurrent) || 0) >= cur.epTotal;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === item.id
+          ? {
+              ...it,
+              epCurrent: next,
+              progressLog: next > (Number(it.epCurrent) || 0) ? appendProgressLog(it, next) : it.progressLog,
+            }
+          : it
+      )
+    );
+    if (!wasComplete && cur.epTotal > 0 && next >= cur.epTotal) {
+      promptItemCompletion({ ...cur, epCurrent: next });
+    }
+  }
+
+  function setGameValue(item, next) {
+    const cur = itemsRef.current.find((i) => i.id === item.id) || item;
+    const wasComplete = (Number(cur.gamePercent) || 0) >= 100;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === item.id
+          ? {
+              ...it,
+              gamePercent: next,
+              progressLog: next > (Number(it.gamePercent) || 0) ? appendProgressLog(it, next) : it.progressLog,
+            }
+          : it
+      )
+    );
+    if (!wasComplete && next >= 100) promptItemCompletion({ ...cur, gamePercent: next });
+  }
+
+  // Stable function identities (they always call the latest version), so
+  // rows wrapped in React.memo aren't re-rendered by every tap elsewhere.
+  const latest = useRef({});
+  latest.current = {
+    openEdit,
+    setEpModalId,
+    setEpisodeValue,
+    setGameValue,
+    toggleWatched,
+    archiveItem,
+  };
+  const hEdit = useCallback((item) => latest.current.openEdit(item), []);
+  const hManage = useCallback((item) => latest.current.setEpModalId(item.id), []);
+  const hSetEp = useCallback((item, v) => latest.current.setEpisodeValue(item, v), []);
+  const hSetGame = useCallback((item, v) => latest.current.setGameValue(item, v), []);
+  const hWatched = useCallback((item) => latest.current.toggleWatched(item), []);
+  const hArchive = useCallback((item) => latest.current.archiveItem(item), []);
+
+  // ---- Pop-out add: tap + and a bubble per category fans out ----
+  const [dialOpen, setDialOpen] = useState(false);
+  const dialAnim = useRef(new Animated.Value(0)).current;
+  function openDial() {
+    setDialOpen(true);
+    dialAnim.setValue(0);
+    Animated.spring(dialAnim, { toValue: 1, friction: 7, tension: 110, useNativeDriver: true }).start();
+  }
+  function closeDial() {
+    Animated.timing(dialAnim, { toValue: 0, duration: 140, useNativeDriver: true }).start(() => setDialOpen(false));
+  }
+  function openAddFor(catId) {
+    setEditingId(null);
+    setDraft({ ...emptyDraft(), category: catId || (categories[0] && categories[0].id) || '' });
+    setModalOpen(true);
+  }
+
+  // ---- Swipe left/right to move between categories ----
+  // Pages are: All, then each category in order. Swiping only applies
+  // when exactly one category (or All) is selected - a combined view has
+  // no "next page".
+  const slideX = useRef(new Animated.Value(0)).current;
+  const pageIds = [null, ...categories.map((c) => c.id)];
+  const pageIdx =
+    activeFilters.length === 0 ? 0 : activeFilters.length === 1 ? pageIds.indexOf(activeFilters[0]) : -1;
+  const swipeState = useRef({});
+  swipeState.current = { pageIdx, pageIds };
+  function goPage(id) {
+    setActiveFilters(id ? [id] : []);
+    setActiveSub('all');
+  }
+  latest.current.goPage = goPage;
+  const swipePan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (e, g) =>
+        swipeState.current.pageIdx >= 0 && Math.abs(g.dx) > 16 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+      onPanResponderMove: (e, g) => slideX.setValue(g.dx * 0.45),
+      onPanResponderRelease: (e, g) => {
+        const { pageIdx: idx, pageIds: ids } = swipeState.current;
+        const dir = g.dx < -70 ? 1 : g.dx > 70 ? -1 : 0;
+        const next = idx + dir;
+        if (dir === 0 || next < 0 || next >= ids.length) {
+          Animated.spring(slideX, { toValue: 0, friction: 8, useNativeDriver: true }).start();
+          return;
+        }
+        Animated.timing(slideX, { toValue: -dir * 110, duration: 90, useNativeDriver: true }).start(() => {
+          latest.current.goPage(ids[next]);
+          slideX.setValue(dir * 110);
+          Animated.spring(slideX, { toValue: 0, friction: 8, tension: 120, useNativeDriver: true }).start();
+        });
+      },
+      onPanResponderTerminate: () => Animated.spring(slideX, { toValue: 0, friction: 8, useNativeDriver: true }).start(),
+    })
+  ).current;
+
+  const [, setRerankTick] = useState(0);
+  const orderCache = useRef({ key: '', ids: [] });
+
   const counts = {};
   items.forEach((i) => {
     if (i.archived) return;
@@ -386,12 +540,13 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
   });
   const comingSoonCount = items.filter((i) => i.status === 'coming_soon' && !i.archived).length;
 
+  const comingSoonOnly = activeFilters.includes('coming_soon');
+  const catFilters = activeFilters.filter((f) => f !== 'coming_soon');
+
   let filtered = items.filter((i) => {
-    if (i.archived) return false; // Finished items live on the Priority tab now, not the main grid.
-    if (activeFilter !== 'all' && activeFilter !== 'coming_soon' && i.category !== activeFilter) {
-      return false;
-    }
-    if (activeFilter === 'coming_soon' && i.status !== 'coming_soon') return false;
+    if (i.archived) return false; // Finished items live on their own tab, not the main list.
+    if (catFilters.length > 0 && !catFilters.includes(i.category)) return false;
+    if (comingSoonOnly && i.status !== 'coming_soon') return false;
     if (activeSub === 'coming_soon' && i.status !== 'coming_soon') return false;
     if (activeSub === 'in_progress') {
       const isGame = isGameCategory(categories, i.category);
@@ -407,35 +562,125 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
     const t = search.trim().toLowerCase();
     filtered = filtered.filter((i) => (i.title || '').toLowerCase().includes(t));
   }
-  filtered = [...filtered].sort((a, b) => {
-    const aCS = a.status === 'coming_soon' ? 1 : 0;
-    const bCS = b.status === 'coming_soon' ? 1 : 0;
+
+  // Attach each item's completion estimate once, so sorting and the row's
+  // priority badge read from the same number.
+  // A manga entry linked to an anime is merged INTO that anime's row (via
+  // its Anime | Manga switch), so it doesn't also show up as its own row -
+  // but only while that anime is itself on screen. Filter to Manga alone
+  // and the manga entries appear as normal.
+  const itemsById = new Map(items.map((i) => [i.id, i]));
+  const mergedMangaIds = new Set(filtered.filter((a) => a.linkedMangaId).map((a) => a.linkedMangaId));
+  filtered = filtered.filter((i) => !mergedMangaIds.has(i.id));
+
+  let rows = filtered.map((item) => ({
+    item,
+    linked: item.linkedMangaId ? itemsById.get(item.linkedMangaId) || null : null,
+    completion: estimateCompletion(item, categories),
+  }));
+
+  // Tier order for the priority sort - everything that can be ranked comes
+  // first (fewest % left on top), then started-but-unmeasurable, then
+  // not started / unwatched, and Coming Soon always last.
+  function tier(r) {
+    if (r.item.status === 'coming_soon') return 4;
+    if (r.completion) return 0;
+    const it = r.item;
+    const started =
+      (Number(it.epCurrent) || 0) > 0 || (Number(it.gamePercent) || 0) > 0;
+    return started ? 1 : 2;
+  }
+  rows.sort((a, b) => {
+    if (sortMode === 'az') {
+      return (a.item.title || '').localeCompare(b.item.title || '');
+    }
+    const aCS = a.item.status === 'coming_soon' ? 1 : 0;
+    const bCS = b.item.status === 'coming_soon' ? 1 : 0;
     if (aCS !== bCS) return aCS - bCS;
-    return (b.updatedAt || 0) - (a.updatedAt || 0);
+    if (sortMode === 'priority') {
+      const ta = tier(a);
+      const tb = tier(b);
+      if (ta !== tb) return ta - tb;
+      if (ta === 0 && a.completion.remainingPercent !== b.completion.remainingPercent) {
+        return a.completion.remainingPercent - b.completion.remainingPercent;
+      }
+    }
+    return (b.item.updatedAt || 0) - (a.item.updatedAt || 0);
   });
 
+  // Keep the list where it is while you're ticking progress. The sort
+  // above is re-run only when something that changes WHICH titles are
+  // shown or HOW they're sorted changes (filters, sort mode, search, an
+  // item added/removed/finished) - not on every +1, which used to make
+  // rows jump around under your thumb. A "Re-rank" button appears when
+  // the live order has drifted from what's on screen.
+  const orderKey = [
+    catFilters.join(','),
+    comingSoonOnly ? 'cs' : '',
+    activeSub,
+    sortMode,
+    search.trim().toLowerCase(),
+    rows.map((r) => r.item.id).sort().join(','),
+  ].join('|');
+  if (orderCache.current.key !== orderKey) {
+    orderCache.current = { key: orderKey, ids: rows.map((r) => r.item.id) };
+  }
+  const rowById = new Map(rows.map((r) => [r.item.id, r]));
+  const shownRows = orderCache.current.ids.map((id) => rowById.get(id)).filter(Boolean);
+  const orderStale = rows.map((r) => r.item.id).join(',') !== orderCache.current.ids.join(',');
+  function rerank() {
+    orderCache.current = { key: '', ids: [] };
+    setRerankTick((t) => t + 1);
+  }
+
   const epItem = items.find((i) => i.id === epModalId);
+  // The card's settings sheet can flip between the title and its linked
+  // manga, so the manga button lives here too (not just on the row).
+  const epLinked = epItem && epItem.linkedMangaId ? items.find((i) => i.id === epItem.linkedMangaId) || null : null;
+  const epCanManga =
+    !!epItem && isEpisodicCategory(categories, epItem.category) && !isMangaCategory(categories, epItem.category);
+  const epMangaMode = epCanManga && !!epLinked && epModalMode === 'manga';
+  const epTarget = epMangaMode ? epLinked : epItem;
   const activeFilterLabel =
-    activeFilter === 'all' ? 'All' : activeFilter === 'coming_soon' ? 'Coming Soon' : catLabel(categories, activeFilter);
+    activeFilters.length === 0
+      ? 'All'
+      : activeFilters
+          .map((f) => (f === 'coming_soon' ? 'Coming Soon' : catLabel(categories, f)))
+          .join(' + ');
 
   function openFilterSheet() {
-    setFilterDraft({ category: activeFilter, sub: activeSub });
+    setFilterDraft({ categories: activeFilters, sub: activeSub, sort: sortMode, view: viewMode });
     setFilterSheetOpen(true);
   }
 
   function applyFilters() {
-    setActiveFilter(filterDraft.category);
+    setActiveFilters(filterDraft.categories);
     setActiveSub(filterDraft.sub);
+    setSortMode(filterDraft.sort);
+    setViewMode(filterDraft.view);
+    AsyncStorage.setItem('tracker_view_mode', filterDraft.view).catch(() => {});
     setFilterSheetOpen(false);
+  }
+
+  function toggleDraftCategory(id) {
+    setFilterDraft((d) => ({
+      ...d,
+      categories: d.categories.includes(id) ? d.categories.filter((x) => x !== id) : [...d.categories, id],
+      sub: 'all',
+    }));
   }
 
   const filterSubOptions = (() => {
     const opts = [{ id: 'all', label: 'All' }, { id: 'coming_soon', label: 'Coming Soon' }];
-    if (isEpisodicCategory(categories, filterDraft.category) || isMangaCategory(categories, filterDraft.category)) {
-      opts.push({ id: 'in_progress', label: 'In Progress' });
-    } else if (isGameCategory(categories, filterDraft.category)) {
-      opts.push({ id: 'in_progress', label: 'Playing' });
-    }
+    const pool = filterDraft.categories.filter((c) => c !== 'coming_soon');
+    const ids = pool.length > 0 ? pool : categories.map((c) => c.id);
+    const anyTrackable = ids.some(
+      (id) =>
+        isEpisodicCategory(categories, id) ||
+        isMangaCategory(categories, id) ||
+        isGameCategory(categories, id)
+    );
+    if (anyTrackable) opts.push({ id: 'in_progress', label: 'In Progress' });
     return opts;
   })();
 
@@ -447,7 +692,7 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
             <View style={{ flex: 1 }}>
               <PageHeader theme={TRACKER_THEME} title="Tracker" />
               <Text style={shared.tagline}>
-                {activeFilterLabel} · {filtered.length} title{filtered.length === 1 ? '' : 's'}
+                {activeFilterLabel} · {shownRows.length} title{shownRows.length === 1 ? '' : 's'}
               </Text>
             </View>
             <TouchableOpacity
@@ -470,45 +715,72 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
           contentContainerStyle={styles.quickFilterRow}
         >
           <TouchableOpacity
-            style={[styles.quickChip, activeFilter === 'all' && styles.quickChipSel]}
+            style={[styles.quickChip, activeFilters.length === 0 && styles.quickChipSel]}
             onPress={() => {
-              setActiveFilter('all');
+              setActiveFilters([]);
               setActiveSub('all');
             }}
           >
-            <Text style={[styles.quickChipText, activeFilter === 'all' && styles.quickChipTextSel]}>
-              All {items.length}
+            <Text style={[styles.quickChipText, activeFilters.length === 0 && styles.quickChipTextSel]}>
+              All {items.filter((i) => !i.archived).length}
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.quickChip, activeFilter === 'coming_soon' && styles.quickChipSel]}
-            onPress={() => {
-              setActiveFilter('coming_soon');
-              setActiveSub('all');
-            }}
+            style={[styles.quickChip, comingSoonOnly && styles.quickChipSel]}
+            onPress={() => toggleFilter('coming_soon')}
           >
-            <Text style={[styles.quickChipText, activeFilter === 'coming_soon' && styles.quickChipTextSel]}>
-              📅 Coming Soon {items.filter((i) => i.status === 'coming_soon').length}
+            <Text style={[styles.quickChipText, comingSoonOnly && styles.quickChipTextSel]}>
+              📅 Coming Soon {comingSoonCount}
             </Text>
           </TouchableOpacity>
-          {categories.map((c) => (
+          {categories.map((c) => {
+            const sel = activeFilters.includes(c.id);
+            return (
+              <TouchableOpacity
+                key={c.id}
+                style={[styles.quickChip, sel && { backgroundColor: c.color, borderColor: c.color }]}
+                onPress={() => toggleFilter(c.id)}
+              >
+                <Text style={[styles.quickChipText, sel && styles.quickChipTextSel]}>
+                  {c.label} {counts[c.id] || 0}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        <View style={styles.sortRow}>
+          <Text style={styles.sortLabel}>Sort</Text>
+          {[
+            { id: 'priority', label: 'Priority' },
+            { id: 'recent', label: 'Recent' },
+            { id: 'az', label: 'A–Z' },
+          ].map((o) => (
             <TouchableOpacity
-              key={c.id}
-              style={[
-                styles.quickChip,
-                activeFilter === c.id && { backgroundColor: c.color, borderColor: c.color },
-              ]}
-              onPress={() => {
-                setActiveFilter(c.id);
-                setActiveSub('all');
-              }}
+              key={o.id}
+              style={[styles.sortChip, sortMode === o.id && styles.sortChipSel]}
+              onPress={() => setSortMode(o.id)}
             >
-              <Text style={[styles.quickChipText, activeFilter === c.id && styles.quickChipTextSel]}>
-                {c.label} {items.filter((i) => i.category === c.id).length}
+              <Text style={[styles.sortChipText, sortMode === o.id && styles.sortChipTextSel]}>
+                {o.label}
               </Text>
             </TouchableOpacity>
           ))}
-        </ScrollView>
+          {orderStale ? (
+            <TouchableOpacity style={[styles.sortChip, styles.rerankChip]} onPress={rerank}>
+              <Text style={[styles.sortChipText, { color: '#1a1f27' }]}>↻ Re-rank</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        {pageIdx >= 0 && pageIds.length > 1 ? (
+          <View style={styles.pageDots}>
+            {pageIds.map((id, i) => (
+              <View key={String(id)} style={[styles.pageDot, i === pageIdx && styles.pageDotOn]} />
+            ))}
+            <Text style={styles.pageHint}>swipe to change category</Text>
+          </View>
+        ) : null}
 
         {searchOpen ? (
           <TextInput
@@ -521,53 +793,99 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
           />
         ) : null}
 
-        {filtered.length === 0 ? (
-          <View style={shared.block}>
+        {shownRows.length === 0 ? (
+          <Animated.View {...swipePan.panHandlers} style={[shared.block, { minHeight: 220, transform: [{ translateX: slideX }] }]}>
             <Text style={{ fontSize: 16, fontWeight: '600', color: INK, marginBottom: 4 }}>
               Nothing here yet
             </Text>
             <Text style={shared.tagline}>
               Tap + to log something you're watching, playing, or reading.
             </Text>
-          </View>
+          </Animated.View>
         ) : (
-          <View style={styles.grid}>
-            {filtered.map((item) => {
-              const isGame = isGameCategory(categories, item.category);
-              const isManga = isMangaCategory(categories, item.category);
-              const isEpisodic = isEpisodicCategory(categories, item.category);
-              const isMovie = isMovieCategory(categories, item.category);
-              const color = catColor(categories, item.category);
-              const label = catLabel(categories, item.category);
-              return (
-                <TrackerCard
-                  key={item.id}
-                  item={item}
-                  categories={categories}
-                  color={color}
-                  label={label}
-                  isGame={isGame}
-                  isManga={isManga}
-                  isEpisodic={isEpisodic}
-                  isMovie={isMovie}
-                  onEdit={() => openEdit(item)}
-                  onManageProgress={() => setEpModalId(item.id)}
-                  onAdjustEpisode={adjustEpisode}
-                  onAdjustGamePercent={adjustGamePercent}
-                  onToggleWatched={toggleWatched}
-                  onArchive={archiveItem}
-                />
-              );
-            })}
-          </View>
+          <Animated.View
+            {...swipePan.panHandlers}
+            style={[viewMode === 'simple' ? styles.listSimple : styles.list, { transform: [{ translateX: slideX }] }]}
+          >
+            {(() => {
+              let rankCounter = 0;
+              const Row = viewMode === 'simple' ? TrackerSimpleRow : TrackerRow;
+              return shownRows.map(({ item, linked, completion }) => {
+                // Rank numbers count down the list as shown, in priority
+                // mode, for items with a real completion estimate.
+                const rank = sortMode === 'priority' && completion && item.status !== 'coming_soon' ? ++rankCounter : null;
+                return (
+                  <Row
+                    key={item.id}
+                    item={item}
+                    linked={linked}
+                    color={catColor(categories, item.category)}
+                    label={catLabel(categories, item.category)}
+                    rank={rank}
+                    completion={completion}
+                    isGame={isGameCategory(categories, item.category)}
+                    isManga={isMangaCategory(categories, item.category)}
+                    isEpisodic={isEpisodicCategory(categories, item.category)}
+                    isMovie={isMovieCategory(categories, item.category)}
+                    onEdit={hEdit}
+                    onManageProgress={hManage}
+                    onSetEpisode={hSetEp}
+                    onSetGame={hSetGame}
+                    onToggleWatched={hWatched}
+                    onArchive={hArchive}
+                  />
+                );
+              });
+            })()}
+          </Animated.View>
         )}
       </ScrollView>
 
+      {dialOpen ? (
+        <>
+          <Pressable style={styles.dialBackdrop} onPress={closeDial} />
+          {categories.map((c, i) => {
+            const start = Math.min(0.5, i * 0.07);
+            const ty = dialAnim.interpolate({ inputRange: [start, 1], outputRange: [26, 0], extrapolate: 'clamp' });
+            const op = dialAnim.interpolate({ inputRange: [start, Math.min(1, start + 0.4)], outputRange: [0, 1], extrapolate: 'clamp' });
+            return (
+              <Animated.View
+                key={c.id}
+                style={[styles.dialItem, { bottom: 92 + i * 58, opacity: op, transform: [{ translateY: ty }] }]}
+              >
+                <TouchableOpacity
+                  style={styles.dialRow}
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    closeDial();
+                    openAddFor(c.id);
+                  }}
+                >
+                  <View style={styles.dialLabel}>
+                    <Text style={styles.dialLabelText}>{c.label}</Text>
+                  </View>
+                  <View style={[styles.dialBubble, { backgroundColor: c.color }]}>
+                    <Text style={styles.dialBubbleText}>{(c.label || '?').charAt(0).toUpperCase()}</Text>
+                  </View>
+                </TouchableOpacity>
+              </Animated.View>
+            );
+          })}
+        </>
+      ) : null}
       <TouchableOpacity
         style={[styles.fab, { backgroundColor: TRACKER_THEME.accent, shadowColor: TRACKER_THEME.accent }]}
-        onPress={openAdd}
+        onPress={() => (dialOpen ? closeDial() : openDial())}
+        activeOpacity={0.85}
       >
-        <Text style={styles.fabText}>+</Text>
+        <Animated.Text
+          style={[
+            styles.fabText,
+            { transform: [{ rotate: dialAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '135deg'] }) }] },
+          ]}
+        >
+          +
+        </Animated.Text>
       </TouchableOpacity>
 
       {/* Episode / Chapter / Game % quick counter */}
@@ -580,7 +898,36 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
         {epItem ? (
           <View style={styles.modalOverlay}>
             <View style={styles.sheet}>
-              <Text style={styles.sheetTitle}>{epItem.title}</Text>
+              <Text style={styles.sheetTitle}>{epMangaMode ? epLinked.title : epItem.title}</Text>
+              {epCanManga ? (
+                epLinked ? (
+                  <View style={styles.modeRow}>
+                    <TouchableOpacity
+                      style={[styles.modeBtn, !epMangaMode && { backgroundColor: catColor(categories, epItem.category) }]}
+                      onPress={() => setEpModalMode('anime')}
+                    >
+                      <Text style={[styles.modeBtnText, !epMangaMode && styles.modeBtnTextOn]}>Anime</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.modeBtn, epMangaMode && { backgroundColor: '#d98a4e' }]}
+                      onPress={() => setEpModalMode('manga')}
+                    >
+                      <Text style={[styles.modeBtnText, epMangaMode && styles.modeBtnTextOn]}>Manga</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.linkMangaBtn}
+                    onPress={() => {
+                      const it = epItem;
+                      setEpModalId(null);
+                      openEdit(it);
+                    }}
+                  >
+                    <Text style={styles.linkMangaText}>🔗  Link a manga to this title</Text>
+                  </TouchableOpacity>
+                )
+              ) : null}
               {isGameCategory(categories, epItem.category) ? (
                 <>
                   <Text style={styles.counterBig}>{epItem.gamePercent || 0}%</Text>
@@ -618,24 +965,24 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
                 </>
               ) : (
                 <>
-                  <Text style={styles.counterBig}>{epItem.epCurrent || 0}</Text>
+                  <Text style={[styles.counterBig, epMangaMode && { color: '#d98a4e' }]}>{epTarget.epCurrent || 0}</Text>
                   <Text style={{ textAlign: 'center', color: DIM, marginBottom: 16 }}>
-                    {epItem.epTotal > 0
-                      ? `of ${epItem.epTotal} ${isMangaCategory(categories, epItem.category) ? 'chapters' : 'episodes'}`
-                      : isMangaCategory(categories, epItem.category)
-                      ? 'chapters'
-                      : 'episodes'}
+                    {(() => {
+                      const unitWord =
+                        epMangaMode || isMangaCategory(categories, epItem.category) ? 'chapters' : 'episodes';
+                      return epTarget.epTotal > 0 ? `of ${epTarget.epTotal} ${unitWord}` : unitWord;
+                    })()}
                   </Text>
                   <View style={styles.counterRow}>
                     <TouchableOpacity
                       style={styles.counterBtn}
-                      onPress={() => adjustEpisode(epItem, -1)}
+                      onPress={() => adjustEpisode(epTarget, -1)}
                     >
                       <Text style={styles.counterBtnText}>−1</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.counterBtn}
-                      onPress={() => adjustEpisode(epItem, 1)}
+                      onPress={() => adjustEpisode(epTarget, 1)}
                     >
                       <Text style={styles.counterBtnText}>+1</Text>
                     </TouchableOpacity>
@@ -667,28 +1014,26 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
             <ScrollView>
               <Text style={styles.sheetTitle}>Filter</Text>
 
-              <Text style={styles.label}>Category</Text>
+              <Text style={styles.label}>Categories (pick several to combine them)</Text>
               <View style={styles.catRow}>
-                {categories.map((c) => (
-                  <TouchableOpacity
-                    key={c.id}
-                    style={[
-                      styles.catChip,
-                      filterDraft.category === c.id && { backgroundColor: c.color },
-                    ]}
-                    onPress={() => setFilterDraft((d) => ({ ...d, category: c.id, sub: 'all' }))}
-                  >
-                    <Text
-                      style={[
-                        styles.catChipText,
-                        filterDraft.category === c.id && styles.catChipTextSel,
-                      ]}
+                {categories.map((c) => {
+                  const sel = filterDraft.categories.includes(c.id);
+                  return (
+                    <TouchableOpacity
+                      key={c.id}
+                      style={[styles.catChip, sel && { backgroundColor: c.color }]}
+                      onPress={() => toggleDraftCategory(c.id)}
                     >
-                      {c.label} {counts[c.id] || 0}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+                      <Text style={[styles.catChipText, sel && styles.catChipTextSel]}>
+                        {c.label} {counts[c.id] || 0}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
+              <TouchableOpacity onPress={() => setFilterDraft((d) => ({ ...d, categories: [], sub: 'all' }))}>
+                <Text style={{ color: DIM, fontSize: 12, marginBottom: 4 }}>Clear — show everything</Text>
+              </TouchableOpacity>
 
               <Text style={styles.label}>Status</Text>
               <View style={styles.catRow}>
@@ -705,6 +1050,43 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
                       ]}
                     >
                       {o.id === 'coming_soon' ? `${o.label} ${comingSoonCount}` : o.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.label}>List view</Text>
+              <View style={styles.catRow}>
+                {[
+                  { id: 'simple', label: 'Simple (clean text list)' },
+                  { id: 'detailed', label: 'Detailed (posters + drag bar)' },
+                ].map((o) => (
+                  <TouchableOpacity
+                    key={o.id}
+                    style={[styles.catChip, filterDraft.view === o.id && styles.chipSel]}
+                    onPress={() => setFilterDraft((d) => ({ ...d, view: o.id }))}
+                  >
+                    <Text style={[styles.catChipText, filterDraft.view === o.id && styles.catChipTextSel]}>
+                      {o.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.label}>Sort by</Text>
+              <View style={styles.catRow}>
+                {[
+                  { id: 'priority', label: 'Priority (closest to done)' },
+                  { id: 'recent', label: 'Recently updated' },
+                  { id: 'az', label: 'A–Z' },
+                ].map((o) => (
+                  <TouchableOpacity
+                    key={o.id}
+                    style={[styles.catChip, filterDraft.sort === o.id && styles.chipSel]}
+                    onPress={() => setFilterDraft((d) => ({ ...d, sort: o.id }))}
+                  >
+                    <Text style={[styles.catChipText, filterDraft.sort === o.id && styles.catChipTextSel]}>
+                      {o.label}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -940,6 +1322,60 @@ export default function TrackerScreen({ items, setItems, categories, setCategori
 
               {isEpisodicCategory(categories, draft.category) && !isMangaCategory(categories, draft.category) ? (
                 <>
+                  <Text style={styles.label}>Linked Manga (optional)</Text>
+                  <Text style={[shared.tagline, { marginTop: -4, marginBottom: 8 }]}>
+                    Pick a manga you already track and it joins this title's row - flip between
+                    Anime and Manga with one tap, and it won't show up twice.
+                  </Text>
+                  {(() => {
+                    const mangaOptions = items.filter(
+                      (i) => !i.archived && i.id !== editingId && isMangaCategory(categories, i.category)
+                    );
+                    if (mangaOptions.length === 0) {
+                      return (
+                        <Text style={[shared.tagline, { marginBottom: 6 }]}>
+                          No manga yet. Add it as its own entry in the Manga category first, then
+                          link it here.
+                        </Text>
+                      );
+                    }
+                    return (
+                      <View style={styles.catRow}>
+                        <TouchableOpacity
+                          style={[styles.catChip, !draft.linkedMangaId && styles.chipSel]}
+                          onPress={() => setDraft((d) => ({ ...d, linkedMangaId: '' }))}
+                        >
+                          <Text style={[styles.catChipText, !draft.linkedMangaId && styles.catChipTextSel]}>
+                            None
+                          </Text>
+                        </TouchableOpacity>
+                        {mangaOptions.map((m) => (
+                          <TouchableOpacity
+                            key={m.id}
+                            style={[
+                              styles.catChip,
+                              draft.linkedMangaId === m.id && { backgroundColor: '#d98a4e' },
+                            ]}
+                            onPress={() => setDraft((d) => ({ ...d, linkedMangaId: m.id }))}
+                          >
+                            <Text
+                              style={[
+                                styles.catChipText,
+                                draft.linkedMangaId === m.id && styles.catChipTextSel,
+                              ]}
+                            >
+                              📖 {m.title}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    );
+                  })()}
+                </>
+              ) : null}
+
+              {isEpisodicCategory(categories, draft.category) && !isMangaCategory(categories, draft.category) ? (
+                <>
                   <Text style={styles.label}>Started Airing (optional)</Text>
                   <Text style={[shared.tagline, { marginTop: -4, marginBottom: 6 }]}>
                     The date episode 1 aired, for a weekly-release counter showing how many
@@ -1115,6 +1551,65 @@ const styles = StyleSheet.create({
   finishedActionText: { color: '#8fc4e8', fontSize: 12, fontWeight: '700' },
   iconBtnActive: { backgroundColor: GOLD },
   chipSel: { backgroundColor: GOLD, borderColor: GOLD },
+  // Bottom padding keeps the + button from sitting on top of the last row.
+  modeRow: {
+    flexDirection: 'row',
+    alignSelf: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+    backgroundColor: '#0b1411',
+    overflow: 'hidden',
+    marginBottom: 14,
+  },
+  modeBtn: { paddingHorizontal: 22, paddingVertical: 8 },
+  modeBtnText: { color: DIM, fontSize: 14, fontWeight: '800' },
+  modeBtnTextOn: { color: '#0a1503' },
+  linkMangaBtn: {
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+    marginBottom: 14,
+  },
+  linkMangaText: { color: DIM, fontSize: 13.5, fontWeight: '700' },
+  dialBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(3,8,6,0.72)' },
+  dialItem: { position: 'absolute', right: 20 },
+  dialRow: { flexDirection: 'row', alignItems: 'center' },
+  dialLabel: {
+    backgroundColor: CARD,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginRight: 10,
+  },
+  dialLabelText: { color: INK, fontSize: 14.5, fontWeight: '800' },
+  dialBubble: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  dialBubbleText: { color: '#fff', fontSize: 18, fontWeight: '900' },
+  pageDots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginBottom: 10 },
+  pageDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
+  pageDotOn: { width: 16, backgroundColor: GOLD },
+  pageHint: { color: '#5d7268', fontSize: 11, marginLeft: 8 },
+  list: { paddingTop: 2, paddingBottom: 110 },
+  listSimple: { paddingTop: 2, paddingBottom: 110 },
+  sortRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  sortLabel: { color: DIM, fontSize: 12, fontWeight: '700', marginRight: 2 },
+  sortChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: '#13221d',
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  rerankChip: { backgroundColor: GOLD, borderColor: GOLD },
+  sortChipSel: { borderColor: GOLD, backgroundColor: GOLD },
+  sortChipText: { color: DIM, fontSize: 12.5, fontWeight: '700' },
+  sortChipTextSel: { color: '#1a1f27' },
   grid: {
     flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between',
     paddingTop: 4,
@@ -1215,7 +1710,7 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     right: 20,
-    bottom: 90,
+    bottom: 24,
     width: 56,
     height: 56,
     borderRadius: 28,

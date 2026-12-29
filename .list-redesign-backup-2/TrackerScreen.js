@@ -1,0 +1,1460 @@
+import React, { useState, useEffect } from 'react';
+import {
+  ScrollView,
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  Image,
+  Modal,
+  StyleSheet,
+  Alert,
+  Linking,
+} from 'react-native';
+import { pickCompressedImage } from './imagePicker';
+import { LinearGradient } from 'expo-linear-gradient';
+import { shared, GOLD, ROSE, INK, DIM, CARD, BORDER } from './theme';
+import { TRACKER_THEME } from './pageThemes';
+import PageHeader from './PageHeader';
+import TrackerRow from './TrackerRow';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import {
+  isEpisodicCategory,
+  isMangaCategory,
+  isGameCategory,
+  isMovieCategory,
+  catLabel,
+  catColor,
+  appendProgressLog,
+  estimateCompletion,
+  EPISODIC_LABELS,
+  MANGA_LABELS,
+  GAME_LABELS,
+  MOVIE_LABELS,
+} from './trackerMath';
+
+function getYouTubeId(url) {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace('www.', '');
+    if (host === 'youtu.be') return u.pathname.slice(1);
+    if (host === 'youtube.com' || host === 'm.youtube.com') {
+      if (u.pathname === '/watch') return u.searchParams.get('v');
+      if (u.pathname.startsWith('/embed/')) return u.pathname.split('/')[2];
+      if (u.pathname.startsWith('/shorts/')) return u.pathname.split('/')[2];
+    }
+  } catch (e) {}
+  return null;
+}
+
+function formatReleaseDate(val) {
+  if (!val) return '';
+  const d = new Date(val + 'T00:00:00');
+  if (isNaN(d.getTime())) return val;
+  return d.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function makeId(prefix) {
+  return prefix + Date.now() + Math.random().toString(36).slice(2, 8);
+}
+
+const CAT_COLORS = [
+  '#b8705c',
+  '#3f8f82',
+  '#9a5c8f',
+  '#4a7ba6',
+  '#bc9440',
+  '#5b7b8b',
+  '#7b6ca6',
+  '#6b8e5a',
+];
+
+export default function TrackerScreen({ items, setItems, categories, setCategories, initialFilter }) {
+  // Multi-select: an empty list means "everything". Picking Anime + Manga
+  // shows them as ONE merged list instead of two separate sections.
+  // 'coming_soon' is allowed in the list too, as a status rather than a category.
+  const [activeFilters, setActiveFilters] = useState([]);
+  const [hasAppliedDefault, setHasAppliedDefault] = useState(false);
+  const [activeSub, setActiveSub] = useState('all'); // 'all' | 'coming_soon' | 'in_progress'
+  // 'priority' = closest to done first (the old Priority tab, now built in)
+  const [sortMode, setSortMode] = useState('priority'); // 'priority' | 'recent' | 'az'
+  useEffect(() => {
+    if (initialFilter && initialFilter !== 'all') {
+      setActiveFilters([initialFilter]);
+      setHasAppliedDefault(true);
+      return;
+    }
+    // Only auto-default once, and only once categories have actually
+    // loaded — a one-time initializer would lock in "all" forever if it
+    // ran before categories were populated.
+    if (!hasAppliedDefault && categories.length > 0) {
+      const anime =
+        categories.find((c) => c.id === 'anime') ||
+        categories.find((c) => c.label.toLowerCase().includes('anime'));
+      if (anime) setActiveFilters([anime.id]);
+      setHasAppliedDefault(true);
+    }
+  }, [initialFilter, categories, hasAppliedDefault]);
+
+  function toggleFilter(id) {
+    setActiveFilters((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setActiveSub('all');
+  }
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [filterDraft, setFilterDraft] = useState({ categories: [], sub: 'all', sort: 'priority' });
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [draft, setDraft] = useState(emptyDraft());
+  const [epModalId, setEpModalId] = useState(null);
+  const [showReleaseDatePicker, setShowReleaseDatePicker] = useState(false);
+  const [showAirDatePicker, setShowAirDatePicker] = useState(false);
+
+  function emptyDraft() {
+    return {
+      title: '',
+      category: categories[0]?.id || '',
+      notes: '',
+      status: '',
+      releaseDate: '',
+      releaseDateUnknown: false,
+      mediaUrl: '',
+      epCurrent: '',
+      epTotal: '',
+      airDate: '',
+      gamePercent: '',
+      progressLabel: '',
+      progressCurrent: '',
+      progressTotal: '',
+      wantToBuy: false,
+      watched: false,
+      image: null,
+    };
+  }
+
+  function openAdd() {
+    setEditingId(null);
+    setDraft(emptyDraft());
+    setModalOpen(true);
+  }
+
+  function openEdit(item) {
+    setEditingId(item.id);
+    setDraft({
+      title: item.title || '',
+      category: item.category || categories[0]?.id || '',
+      notes: item.notes || '',
+      status: item.status || '',
+      releaseDate: item.releaseDate || '',
+      releaseDateUnknown: !!item.releaseDate && !/^\d{4}-\d{2}-\d{2}$/.test(item.releaseDate),
+      mediaUrl: item.mediaUrl || '',
+      epCurrent: item.epCurrent ? String(item.epCurrent) : '',
+      epTotal: item.epTotal ? String(item.epTotal) : '',
+      airDate: item.airDate || '',
+      gamePercent: item.gamePercent ? String(item.gamePercent) : '',
+      progressLabel: item.progressLabel || '',
+      progressCurrent: item.progressCurrent ? String(item.progressCurrent) : '',
+      progressTotal: item.progressTotal ? String(item.progressTotal) : '',
+      wantToBuy: !!item.wantToBuy,
+      watched: !!item.watched,
+      image: item.image || null,
+    });
+    setModalOpen(true);
+  }
+
+  async function pickImage() {
+    const result = await pickCompressedImage();
+    if (result.error === 'permission') {
+      Alert.alert('Permission needed', 'Photo library access is required.');
+      return;
+    }
+    if (result.uri) {
+      setDraft((d) => ({ ...d, image: result.uri }));
+    }
+  }
+
+  function saveItem() {
+    if (!draft.title.trim()) {
+      Alert.alert('Title required', 'Give this a title first.');
+      return;
+    }
+    const isManga = isMangaCategory(categories, draft.category);
+    const progressCurrent = Number(draft.progressCurrent) || 0;
+    const progressTotal = Number(draft.progressTotal) || 0;
+    // If trophy/mission progress is filled in, that's the source of
+    // truth for the percentage - it overrides whatever's in the manual
+    // % field, since typing 47/94 trophies is more precise than eyeballing
+    // "50%". Games without clean counts just keep using the manual field.
+    const calculatedPercent =
+      progressTotal > 0 ? Math.round((progressCurrent / progressTotal) * 100) : null;
+
+    const item = {
+      id: editingId || makeId('i'),
+      title: draft.title.trim(),
+      category: draft.category,
+      notes: draft.notes.trim(),
+      status: isManga ? '' : draft.status,
+      releaseDate: !isManga && draft.status === 'coming_soon' ? draft.releaseDate.trim() : '',
+      mediaUrl: draft.mediaUrl.trim(),
+      epCurrent: Number(draft.epCurrent) || 0,
+      epTotal: Number(draft.epTotal) || 0,
+      airDate: draft.airDate.trim(),
+      watched: isMovieCategory(categories, draft.category) ? !!draft.watched : false,
+      gamePercent:
+        calculatedPercent != null
+          ? Math.max(0, Math.min(100, calculatedPercent))
+          : Math.max(0, Math.min(100, Number(draft.gamePercent) || 0)),
+      progressLabel: draft.progressLabel.trim(),
+      progressCurrent,
+      progressTotal,
+      wantToBuy: isGameCategory(categories, draft.category) ? !!draft.wantToBuy : false,
+      image: draft.image,
+      updatedAt: Date.now(),
+    };
+    if (editingId) {
+      // Editing an existing item through this form is also a valid place
+      // for progress to move forward (typing a new chapter/episode count
+      // rather than using the quick +/- steppers) - log it here too, the
+      // same way the steppers do, so the pace estimate doesn't only see
+      // stepper taps.
+      const prevItem = items.find((it) => it.id === editingId);
+      let progressLog = prevItem ? prevItem.progressLog : undefined;
+      if (prevItem) {
+        if (isManga && item.progressCurrent > (Number(prevItem.progressCurrent) || 0)) {
+          progressLog = appendProgressLog(prevItem, item.progressCurrent);
+        } else if (isGameCategory(categories, draft.category) && item.gamePercent > (Number(prevItem.gamePercent) || 0)) {
+          progressLog = appendProgressLog(prevItem, item.gamePercent);
+        } else if (
+          !isManga &&
+          !isGameCategory(categories, draft.category) &&
+          item.epCurrent > (Number(prevItem.epCurrent) || 0)
+        ) {
+          progressLog = appendProgressLog(prevItem, item.epCurrent);
+        }
+      }
+      item.progressLog = progressLog;
+      setItems((prev) => prev.map((it) => (it.id === editingId ? item : it)));
+    } else {
+      setItems((prev) => [...prev, item]);
+    }
+    setModalOpen(false);
+  }
+
+  function deleteItem() {
+    Alert.alert('Delete this?', 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          setItems((prev) => prev.filter((it) => it.id !== editingId));
+          setModalOpen(false);
+        },
+      },
+    ]);
+  }
+
+  // Manga / Anime / TV Series / Games are meant to be permanent categories
+  // with guaranteed unique behavior (chapter tracking, episode tracking,
+  // completion % tracking) the same way "Coming Soon" is always available
+  // regardless of user data - not something that only works if the user
+  // happens to have created a category with exactly the right id. On
+  // load, seed any of these four that aren't already represented (by
+  // fixed id OR by an existing category whose label already matches one
+  // of the recognized names above) - this never duplicates a category
+  // the user already made, it only fills in ones that are missing
+  // entirely, so the type can never be silently lost again.
+  useEffect(() => {
+    const hasType = (fixedId, labelList) =>
+      categories.some(
+        (c) => c.id === fixedId || labelList.includes((c.label || '').trim().toLowerCase())
+      );
+    const missing = [];
+    if (!hasType('manga', MANGA_LABELS)) {
+      missing.push({ id: 'manga', label: 'Manga', color: CAT_COLORS[0] });
+    }
+    if (!hasType('anime', EPISODIC_LABELS)) {
+      missing.push({ id: 'anime', label: 'Anime', color: CAT_COLORS[1] });
+    }
+    if (!hasType('tv_series', EPISODIC_LABELS)) {
+      missing.push({ id: 'tv_series', label: 'TV Series', color: CAT_COLORS[2] });
+    }
+    if (!hasType('game', GAME_LABELS)) {
+      missing.push({ id: 'game', label: 'Games', color: CAT_COLORS[3] });
+    }
+    if (!hasType('movie', MOVIE_LABELS)) {
+      missing.push({ id: 'movie', label: 'Movies', color: CAT_COLORS[4] });
+    }
+    if (missing.length > 0) {
+      setCategories((prev) => [...prev, ...missing]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // On load, auto-clear "Coming Soon" for anything whose release date
+  // has already passed — matches the web app's checkComingSoonReleases().
+  useEffect(() => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const anyChanged = items.some(
+      (i) =>
+        i.status === 'coming_soon' &&
+        i.releaseDate &&
+        /^\d{4}-\d{2}-\d{2}$/.test(i.releaseDate) &&
+        i.releaseDate <= todayStr
+    );
+    if (anyChanged) {
+      setItems((prev) =>
+        prev.map((i) =>
+          i.status === 'coming_soon' &&
+          i.releaseDate &&
+          /^\d{4}-\d{2}-\d{2}$/.test(i.releaseDate) &&
+          i.releaseDate <= todayStr
+            ? { ...i, status: '' }
+            : i
+        )
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function promptItemCompletion(item) {
+    setTimeout(() => {
+      Alert.alert(
+        'Nice!',
+        `You finished "${item.title}"! Move it to your Finished list?`,
+        [
+          { text: 'Not yet', style: 'cancel' },
+          {
+            text: 'Move to Finished',
+            onPress: () => archiveItem(item),
+          },
+        ]
+      );
+    }, 250);
+  }
+
+  // Finished items get their own location instead of staying mixed into
+  // the regular grid or getting deleted outright - archived here just
+  // means "out of Tracker, over in Finished", with completedAt as the
+  // record of when that happened.
+  function archiveItem(item) {
+    setItems((prev) =>
+      prev.map((it) => (it.id === item.id ? { ...it, archived: true, completedAt: Date.now() } : it))
+    );
+  }
+
+  function adjustEpisode(item, delta) {
+    const wasComplete =
+      item.epTotal > 0 && (Number(item.epCurrent) || 0) >= item.epTotal;
+    let next = (Number(item.epCurrent) || 0) + delta;
+    if (next < 0) next = 0;
+    if (item.epTotal > 0 && next > item.epTotal) next = item.epTotal;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === item.id
+          ? { ...it, epCurrent: next, progressLog: delta > 0 ? appendProgressLog(it, next) : it.progressLog }
+          : it
+      )
+    );
+    if (!wasComplete && item.epTotal > 0 && next >= item.epTotal) {
+      promptItemCompletion({ ...item, epCurrent: next });
+    }
+  }
+
+  function toggleWatched(item) {
+    const next = !item.watched;
+    setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, watched: next } : it)));
+    if (next) promptItemCompletion({ ...item, watched: next });
+  }
+
+  function adjustGamePercent(item, delta) {
+    const wasComplete = (Number(item.gamePercent) || 0) >= 100;
+    let next = (Number(item.gamePercent) || 0) + delta;
+    next = Math.max(0, Math.min(100, next));
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === item.id
+          ? { ...it, gamePercent: next, progressLog: delta > 0 ? appendProgressLog(it, next) : it.progressLog }
+          : it
+      )
+    );
+    if (!wasComplete && next >= 100) {
+      promptItemCompletion({ ...item, gamePercent: next });
+    }
+  }
+
+  const counts = {};
+  items.forEach((i) => {
+    if (i.archived) return;
+    counts[i.category] = (counts[i.category] || 0) + 1;
+  });
+  const comingSoonCount = items.filter((i) => i.status === 'coming_soon' && !i.archived).length;
+
+  const comingSoonOnly = activeFilters.includes('coming_soon');
+  const catFilters = activeFilters.filter((f) => f !== 'coming_soon');
+
+  let filtered = items.filter((i) => {
+    if (i.archived) return false; // Finished items live on their own tab, not the main list.
+    if (catFilters.length > 0 && !catFilters.includes(i.category)) return false;
+    if (comingSoonOnly && i.status !== 'coming_soon') return false;
+    if (activeSub === 'coming_soon' && i.status !== 'coming_soon') return false;
+    if (activeSub === 'in_progress') {
+      const isGame = isGameCategory(categories, i.category);
+      if (isGame) {
+        if (!(i.gamePercent > 0 && i.gamePercent < 100)) return false;
+      } else {
+        if (!(i.epTotal > 0 && i.epCurrent > 0 && i.epCurrent < i.epTotal)) return false;
+      }
+    }
+    return true;
+  });
+  if (search.trim()) {
+    const t = search.trim().toLowerCase();
+    filtered = filtered.filter((i) => (i.title || '').toLowerCase().includes(t));
+  }
+
+  // Attach each item's completion estimate once, so sorting and the row's
+  // priority badge read from the same number.
+  let rows = filtered.map((item) => ({
+    item,
+    completion: estimateCompletion(item, categories),
+  }));
+
+  // Tier order for the priority sort - everything that can be ranked comes
+  // first (fewest % left on top), then started-but-unmeasurable, then
+  // not started / unwatched, and Coming Soon always last.
+  function tier(r) {
+    if (r.item.status === 'coming_soon') return 4;
+    if (r.completion) return 0;
+    const it = r.item;
+    const started =
+      (Number(it.epCurrent) || 0) > 0 || (Number(it.gamePercent) || 0) > 0;
+    return started ? 1 : 2;
+  }
+  rows.sort((a, b) => {
+    if (sortMode === 'az') {
+      return (a.item.title || '').localeCompare(b.item.title || '');
+    }
+    const aCS = a.item.status === 'coming_soon' ? 1 : 0;
+    const bCS = b.item.status === 'coming_soon' ? 1 : 0;
+    if (aCS !== bCS) return aCS - bCS;
+    if (sortMode === 'priority') {
+      const ta = tier(a);
+      const tb = tier(b);
+      if (ta !== tb) return ta - tb;
+      if (ta === 0 && a.completion.remainingPercent !== b.completion.remainingPercent) {
+        return a.completion.remainingPercent - b.completion.remainingPercent;
+      }
+    }
+    return (b.item.updatedAt || 0) - (a.item.updatedAt || 0);
+  });
+
+  const epItem = items.find((i) => i.id === epModalId);
+  const activeFilterLabel =
+    activeFilters.length === 0
+      ? 'All'
+      : activeFilters
+          .map((f) => (f === 'coming_soon' ? 'Coming Soon' : catLabel(categories, f)))
+          .join(' + ');
+
+  function openFilterSheet() {
+    setFilterDraft({ categories: activeFilters, sub: activeSub, sort: sortMode });
+    setFilterSheetOpen(true);
+  }
+
+  function applyFilters() {
+    setActiveFilters(filterDraft.categories);
+    setActiveSub(filterDraft.sub);
+    setSortMode(filterDraft.sort);
+    setFilterSheetOpen(false);
+  }
+
+  function toggleDraftCategory(id) {
+    setFilterDraft((d) => ({
+      ...d,
+      categories: d.categories.includes(id) ? d.categories.filter((x) => x !== id) : [...d.categories, id],
+      sub: 'all',
+    }));
+  }
+
+  const filterSubOptions = (() => {
+    const opts = [{ id: 'all', label: 'All' }, { id: 'coming_soon', label: 'Coming Soon' }];
+    const pool = filterDraft.categories.filter((c) => c !== 'coming_soon');
+    const ids = pool.length > 0 ? pool : categories.map((c) => c.id);
+    const anyTrackable = ids.some(
+      (id) =>
+        isEpisodicCategory(categories, id) ||
+        isMangaCategory(categories, id) ||
+        isGameCategory(categories, id)
+    );
+    if (anyTrackable) opts.push({ id: 'in_progress', label: 'In Progress' });
+    return opts;
+  })();
+
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={shared.container}>
+        <View style={styles.headerSection}>
+          <View style={styles.headerRow}>
+            <View style={{ flex: 1 }}>
+              <PageHeader theme={TRACKER_THEME} title="Tracker" />
+              <Text style={shared.tagline}>
+                {activeFilterLabel} · {rows.length} title{rows.length === 1 ? '' : 's'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={() => setSearchOpen((s) => !s)}
+            >
+              <Text style={styles.iconBtnText}>🔍</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.iconBtn} onPress={openFilterSheet}>
+              <Text style={styles.iconBtnText}>⚙️</Text>
+            </TouchableOpacity>
+          </View>
+
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.quickFilterScroll}
+          contentContainerStyle={styles.quickFilterRow}
+        >
+          <TouchableOpacity
+            style={[styles.quickChip, activeFilters.length === 0 && styles.quickChipSel]}
+            onPress={() => {
+              setActiveFilters([]);
+              setActiveSub('all');
+            }}
+          >
+            <Text style={[styles.quickChipText, activeFilters.length === 0 && styles.quickChipTextSel]}>
+              All {items.filter((i) => !i.archived).length}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.quickChip, comingSoonOnly && styles.quickChipSel]}
+            onPress={() => toggleFilter('coming_soon')}
+          >
+            <Text style={[styles.quickChipText, comingSoonOnly && styles.quickChipTextSel]}>
+              📅 Coming Soon {comingSoonCount}
+            </Text>
+          </TouchableOpacity>
+          {categories.map((c) => {
+            const sel = activeFilters.includes(c.id);
+            return (
+              <TouchableOpacity
+                key={c.id}
+                style={[styles.quickChip, sel && { backgroundColor: c.color, borderColor: c.color }]}
+                onPress={() => toggleFilter(c.id)}
+              >
+                <Text style={[styles.quickChipText, sel && styles.quickChipTextSel]}>
+                  {c.label} {counts[c.id] || 0}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        <View style={styles.sortRow}>
+          <Text style={styles.sortLabel}>Sort</Text>
+          {[
+            { id: 'priority', label: '🎯 Priority' },
+            { id: 'recent', label: 'Recent' },
+            { id: 'az', label: 'A–Z' },
+          ].map((o) => (
+            <TouchableOpacity
+              key={o.id}
+              style={[styles.sortChip, sortMode === o.id && styles.sortChipSel]}
+              onPress={() => setSortMode(o.id)}
+            >
+              <Text style={[styles.sortChipText, sortMode === o.id && styles.sortChipTextSel]}>
+                {o.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {searchOpen ? (
+          <TextInput
+            style={[shared.searchInput, { marginBottom: 16 }]}
+            placeholder="Search titles..."
+            placeholderTextColor="#9aa5b1"
+            value={search}
+            onChangeText={setSearch}
+            autoFocus
+          />
+        ) : null}
+
+        {rows.length === 0 ? (
+          <View style={shared.block}>
+            <Text style={{ fontSize: 16, fontWeight: '600', color: INK, marginBottom: 4 }}>
+              Nothing here yet
+            </Text>
+            <Text style={shared.tagline}>
+              Tap + to log something you're watching, playing, or reading.
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.list}>
+            {(() => {
+              let rankCounter = 0;
+              return rows.map(({ item, completion }) => {
+                // Rank numbers only appear in priority mode, and only for
+                // items with a real completion estimate.
+                const rank = sortMode === 'priority' && completion && item.status !== 'coming_soon' ? ++rankCounter : null;
+                return (
+                  <TrackerRow
+                    key={item.id}
+                    item={item}
+                    color={catColor(categories, item.category)}
+                    label={catLabel(categories, item.category)}
+                    rank={rank}
+                    completion={completion}
+                    isGame={isGameCategory(categories, item.category)}
+                    isManga={isMangaCategory(categories, item.category)}
+                    isEpisodic={isEpisodicCategory(categories, item.category)}
+                    isMovie={isMovieCategory(categories, item.category)}
+                    onEdit={() => openEdit(item)}
+                    onManageProgress={() => setEpModalId(item.id)}
+                    onAdjustEpisode={adjustEpisode}
+                    onAdjustGamePercent={adjustGamePercent}
+                    onToggleWatched={toggleWatched}
+                    onArchive={archiveItem}
+                  />
+                );
+              });
+            })()}
+          </View>
+        )}
+      </ScrollView>
+
+      <TouchableOpacity
+        style={[styles.fab, { backgroundColor: TRACKER_THEME.accent, shadowColor: TRACKER_THEME.accent }]}
+        onPress={openAdd}
+      >
+        <Text style={styles.fabText}>+</Text>
+      </TouchableOpacity>
+
+      {/* Episode / Chapter / Game % quick counter */}
+      <Modal
+        visible={!!epItem}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setEpModalId(null)}
+      >
+        {epItem ? (
+          <View style={styles.modalOverlay}>
+            <View style={styles.sheet}>
+              <Text style={styles.sheetTitle}>{epItem.title}</Text>
+              {isGameCategory(categories, epItem.category) ? (
+                <>
+                  <Text style={styles.counterBig}>{epItem.gamePercent || 0}%</Text>
+                  {epItem.progressTotal > 0 ? (
+                    <Text style={{ color: '#9aa5b1', fontSize: 13, textAlign: 'center', marginBottom: 8 }}>
+                      {epItem.progressCurrent || 0}/{epItem.progressTotal} {epItem.progressLabel || 'Progress'}
+                    </Text>
+                  ) : null}
+                  <View style={styles.counterRow}>
+                    <TouchableOpacity
+                      style={styles.counterBtn}
+                      onPress={() => adjustGamePercent(epItem, -5)}
+                    >
+                      <Text style={styles.counterBtnText}>−5</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.counterBtn}
+                      onPress={() => adjustGamePercent(epItem, -1)}
+                    >
+                      <Text style={styles.counterBtnText}>−1</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.counterBtn}
+                      onPress={() => adjustGamePercent(epItem, 1)}
+                    >
+                      <Text style={styles.counterBtnText}>+1</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.counterBtn}
+                      onPress={() => adjustGamePercent(epItem, 5)}
+                    >
+                      <Text style={styles.counterBtnText}>+5</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.counterBig}>{epItem.epCurrent || 0}</Text>
+                  <Text style={{ textAlign: 'center', color: DIM, marginBottom: 16 }}>
+                    {epItem.epTotal > 0
+                      ? `of ${epItem.epTotal} ${isMangaCategory(categories, epItem.category) ? 'chapters' : 'episodes'}`
+                      : isMangaCategory(categories, epItem.category)
+                      ? 'chapters'
+                      : 'episodes'}
+                  </Text>
+                  <View style={styles.counterRow}>
+                    <TouchableOpacity
+                      style={styles.counterBtn}
+                      onPress={() => adjustEpisode(epItem, -1)}
+                    >
+                      <Text style={styles.counterBtnText}>−1</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.counterBtn}
+                      onPress={() => adjustEpisode(epItem, 1)}
+                    >
+                      <Text style={styles.counterBtnText}>+1</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              )}
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setEpModalId(null)}
+              >
+                <Text style={styles.cancelBtnText}>Done</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <View />
+        )}
+      </Modal>
+
+      {/* Filter sheet (replaces the old always-visible category tab row) */}
+      <Modal
+        visible={filterSheetOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setFilterSheetOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.sheet}>
+            <ScrollView>
+              <Text style={styles.sheetTitle}>Filter</Text>
+
+              <Text style={styles.label}>Categories (pick several to combine them)</Text>
+              <View style={styles.catRow}>
+                {categories.map((c) => {
+                  const sel = filterDraft.categories.includes(c.id);
+                  return (
+                    <TouchableOpacity
+                      key={c.id}
+                      style={[styles.catChip, sel && { backgroundColor: c.color }]}
+                      onPress={() => toggleDraftCategory(c.id)}
+                    >
+                      <Text style={[styles.catChipText, sel && styles.catChipTextSel]}>
+                        {c.label} {counts[c.id] || 0}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <TouchableOpacity onPress={() => setFilterDraft((d) => ({ ...d, categories: [], sub: 'all' }))}>
+                <Text style={{ color: DIM, fontSize: 12, marginBottom: 4 }}>Clear — show everything</Text>
+              </TouchableOpacity>
+
+              <Text style={styles.label}>Status</Text>
+              <View style={styles.catRow}>
+                {filterSubOptions.map((o) => (
+                  <TouchableOpacity
+                    key={o.id}
+                    style={[styles.catChip, filterDraft.sub === o.id && styles.chipSel]}
+                    onPress={() => setFilterDraft((d) => ({ ...d, sub: o.id }))}
+                  >
+                    <Text
+                      style={[
+                        styles.catChipText,
+                        filterDraft.sub === o.id && styles.catChipTextSel,
+                      ]}
+                    >
+                      {o.id === 'coming_soon' ? `${o.label} ${comingSoonCount}` : o.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.label}>Sort by</Text>
+              <View style={styles.catRow}>
+                {[
+                  { id: 'priority', label: '🎯 Priority (closest to done)' },
+                  { id: 'recent', label: 'Recently updated' },
+                  { id: 'az', label: 'A–Z' },
+                ].map((o) => (
+                  <TouchableOpacity
+                    key={o.id}
+                    style={[styles.catChip, filterDraft.sort === o.id && styles.chipSel]}
+                    onPress={() => setFilterDraft((d) => ({ ...d, sort: o.id }))}
+                  >
+                    <Text style={[styles.catChipText, filterDraft.sort === o.id && styles.catChipTextSel]}>
+                      {o.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <TouchableOpacity style={styles.saveBtn} onPress={applyFilters}>
+                <Text style={styles.saveBtnText}>Apply</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setFilterSheetOpen(false)}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add/Edit modal */}
+      <Modal
+        visible={modalOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setModalOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.sheet}>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Text style={styles.sheetTitle}>
+                {editingId ? 'Edit' : 'Add'}
+              </Text>
+
+              {draft.image ? (
+                <Image source={{ uri: draft.image }} style={styles.imgPreview} />
+              ) : null}
+              <TouchableOpacity style={styles.imgBtn} onPress={pickImage}>
+                <Text style={styles.imgBtnText}>
+                  {draft.image ? 'Change Photo' : 'Add Photo (optional)'}
+                </Text>
+              </TouchableOpacity>
+
+              <Text style={styles.label}>Title</Text>
+              <TextInput
+                style={styles.input}
+                value={draft.title}
+                onChangeText={(v) => setDraft((d) => ({ ...d, title: v }))}
+                placeholder="What are you tracking?"
+                placeholderTextColor="#9aa5b1"
+              />
+
+              <Text style={styles.label}>Category</Text>
+              <View style={styles.catRow}>
+                {categories.map((c) => (
+                  <TouchableOpacity
+                    key={c.id}
+                    style={[
+                      styles.catChip,
+                      draft.category === c.id && { backgroundColor: c.color },
+                    ]}
+                    onPress={() => setDraft((d) => ({ ...d, category: c.id }))}
+                  >
+                    <Text
+                      style={[
+                        styles.catChipText,
+                        draft.category === c.id && styles.catChipTextSel,
+                      ]}
+                    >
+                      {c.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.label}>Trailer / Video Link (optional)</Text>
+              <TextInput
+                style={styles.input}
+                value={draft.mediaUrl}
+                onChangeText={(v) => setDraft((d) => ({ ...d, mediaUrl: v }))}
+                placeholder="YouTube link"
+                placeholderTextColor="#9aa5b1"
+                autoCapitalize="none"
+              />
+
+              <Text style={styles.label}>Notes (optional)</Text>
+              <TextInput
+                style={[styles.input, { height: 70 }]}
+                value={draft.notes}
+                onChangeText={(v) => setDraft((d) => ({ ...d, notes: v }))}
+                placeholder="Notes"
+                placeholderTextColor="#9aa5b1"
+                multiline
+              />
+
+              {isGameCategory(categories, draft.category) ? (
+                <TouchableOpacity
+                  style={styles.visitedRow}
+                  onPress={() => setDraft((d) => ({ ...d, wantToBuy: !d.wantToBuy }))}
+                >
+                  <View style={[styles.checkbox, draft.wantToBuy && styles.checkboxDone]}>
+                    {draft.wantToBuy ? <Text style={{ color: '#fff', fontSize: 13 }}>✓</Text> : null}
+                  </View>
+                  <Text style={{ fontSize: 14, color: INK }}>
+                    Want to buy soon (already released, just don't own it yet)
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+
+              {!isMangaCategory(categories, draft.category) ? (
+                <>
+                  <TouchableOpacity
+                    style={styles.visitedRow}
+                    onPress={() =>
+                      setDraft((d) => ({
+                        ...d,
+                        status: d.status === 'coming_soon' ? '' : 'coming_soon',
+                      }))
+                    }
+                  >
+                    <View
+                      style={[
+                        styles.checkbox,
+                        draft.status === 'coming_soon' && styles.checkboxDone,
+                      ]}
+                    >
+                      {draft.status === 'coming_soon' ? (
+                        <Text style={{ color: '#fff', fontSize: 13 }}>✓</Text>
+                      ) : null}
+                    </View>
+                    <Text style={{ fontSize: 14, color: INK }}>Coming soon</Text>
+                  </TouchableOpacity>
+
+                  {draft.status === 'coming_soon' ? (
+                    <>
+                      <Text style={styles.label}>Release Date (optional)</Text>
+                      <Text style={[shared.tagline, { marginTop: -4, marginBottom: 6 }]}>
+                        Pick the real date when you know it — that's the only way this shows up
+                        on Calendar's Upcoming Releases. Free text is for when it's genuinely
+                        unknown ("Fall 2026", "TBA").
+                      </Text>
+                      <View style={styles.dateModeRow}>
+                        <TouchableOpacity
+                          style={[styles.dateModeChip, !draft.releaseDateUnknown && styles.dateModeChipSel]}
+                          onPress={() => setDraft((d) => ({ ...d, releaseDateUnknown: false, releaseDate: '' }))}
+                        >
+                          <Text style={[styles.dateModeChipText, !draft.releaseDateUnknown && styles.dateModeChipTextSel]}>
+                            📅 Known date
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.dateModeChip, draft.releaseDateUnknown && styles.dateModeChipSel]}
+                          onPress={() => setDraft((d) => ({ ...d, releaseDateUnknown: true, releaseDate: '' }))}
+                        >
+                          <Text style={[styles.dateModeChipText, draft.releaseDateUnknown && styles.dateModeChipTextSel]}>
+                            ❓ Not sure yet
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {draft.releaseDateUnknown ? (
+                        <TextInput
+                          style={styles.input}
+                          value={draft.releaseDate}
+                          onChangeText={(v) => setDraft((d) => ({ ...d, releaseDate: v }))}
+                          placeholder="Fall 2026, TBA, early 2027..."
+                          placeholderTextColor="#9aa5b1"
+                        />
+                      ) : (
+                        <>
+                          <TouchableOpacity style={styles.input} onPress={() => setShowReleaseDatePicker(true)}>
+                            <Text style={{ color: draft.releaseDate ? INK : '#9aa5b1', fontSize: 15 }}>
+                              {draft.releaseDate ? formatReleaseDate(draft.releaseDate) : 'Tap to pick a date'}
+                            </Text>
+                          </TouchableOpacity>
+                          {showReleaseDatePicker ? (
+                            <DateTimePicker
+                              value={
+                                /^\d{4}-\d{2}-\d{2}$/.test(draft.releaseDate)
+                                  ? new Date(draft.releaseDate + 'T00:00:00')
+                                  : new Date()
+                              }
+                              mode="date"
+                              onChange={(event, selected) => {
+                                setShowReleaseDatePicker(false);
+                                if (event.type !== 'dismissed' && selected) {
+                                  const y = selected.getFullYear();
+                                  const m = String(selected.getMonth() + 1).padStart(2, '0');
+                                  const d = String(selected.getDate()).padStart(2, '0');
+                                  setDraft((prev) => ({ ...prev, releaseDate: `${y}-${m}-${d}` }));
+                                }
+                              }}
+                            />
+                          ) : null}
+                        </>
+                      )}
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+
+              {isEpisodicCategory(categories, draft.category) ||
+              isMangaCategory(categories, draft.category) ? (
+                <>
+                  <Text style={styles.label}>
+                    {isMangaCategory(categories, draft.category)
+                      ? 'Chapter Progress'
+                      : 'Episode Progress'}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <TextInput
+                      style={[styles.input, { flex: 1 }]}
+                      value={draft.epCurrent}
+                      onChangeText={(v) =>
+                        setDraft((d) => ({ ...d, epCurrent: v }))
+                      }
+                      placeholder="Current"
+                      placeholderTextColor="#9aa5b1"
+                      keyboardType="numeric"
+                    />
+                    <TextInput
+                      style={[styles.input, { flex: 1 }]}
+                      value={draft.epTotal}
+                      onChangeText={(v) =>
+                        setDraft((d) => ({ ...d, epTotal: v }))
+                      }
+                      placeholder="Total"
+                      placeholderTextColor="#9aa5b1"
+                      keyboardType="numeric"
+                    />
+                  </View>
+                </>
+              ) : null}
+
+              {isEpisodicCategory(categories, draft.category) && !isMangaCategory(categories, draft.category) ? (
+                <>
+                  <Text style={styles.label}>Started Airing (optional)</Text>
+                  <Text style={[shared.tagline, { marginTop: -4, marginBottom: 6 }]}>
+                    The date episode 1 aired, for a weekly-release counter showing how many
+                    episodes have come out so far — separate from how many you've watched.
+                  </Text>
+                  <TouchableOpacity style={styles.input} onPress={() => setShowAirDatePicker(true)}>
+                    <Text style={{ color: draft.airDate ? INK : '#9aa5b1', fontSize: 15 }}>
+                      {draft.airDate ? formatReleaseDate(draft.airDate) : 'Tap to pick a date'}
+                    </Text>
+                  </TouchableOpacity>
+                  {draft.airDate ? (
+                    <TouchableOpacity
+                      style={{ alignItems: 'center', marginTop: 6 }}
+                      onPress={() => setDraft((d) => ({ ...d, airDate: '' }))}
+                    >
+                      <Text style={{ fontSize: 12, color: DIM }}>Clear date</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {showAirDatePicker ? (
+                    <DateTimePicker
+                      value={
+                        /^\d{4}-\d{2}-\d{2}$/.test(draft.airDate)
+                          ? new Date(draft.airDate + 'T00:00:00')
+                          : new Date()
+                      }
+                      mode="date"
+                      onChange={(event, selected) => {
+                        setShowAirDatePicker(false);
+                        if (event.type !== 'dismissed' && selected) {
+                          const y = selected.getFullYear();
+                          const m = String(selected.getMonth() + 1).padStart(2, '0');
+                          const d = String(selected.getDate()).padStart(2, '0');
+                          setDraft((prev) => ({ ...prev, airDate: `${y}-${m}-${d}` }));
+                        }
+                      }}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+
+              {isGameCategory(categories, draft.category) ? (
+                <>
+                  <Text style={styles.label}>Track Main Story Completion (optional)</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={draft.progressLabel}
+                    onChangeText={(v) => setDraft((d) => ({ ...d, progressLabel: v }))}
+                    placeholder="Main Story Missions, Chapters..."
+                    placeholderTextColor="#9aa5b1"
+                  />
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                    <TextInput
+                      style={[styles.input, { flex: 1 }]}
+                      value={draft.progressCurrent}
+                      onChangeText={(v) => setDraft((d) => ({ ...d, progressCurrent: v }))}
+                      placeholder="Current"
+                      placeholderTextColor="#9aa5b1"
+                      keyboardType="numeric"
+                    />
+                    <TextInput
+                      style={[styles.input, { flex: 1 }]}
+                      value={draft.progressTotal}
+                      onChangeText={(v) => setDraft((d) => ({ ...d, progressTotal: v }))}
+                      placeholder="Total"
+                      placeholderTextColor="#9aa5b1"
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  {Number(draft.progressTotal) > 0 ? (
+                    <Text style={{ color: '#9aa5b1', fontSize: 12, marginTop: 6 }}>
+                      = {Math.round((Number(draft.progressCurrent) / Number(draft.progressTotal)) * 100)}% complete
+                      (overrides the manual % below)
+                    </Text>
+                  ) : null}
+
+                  <Text style={[styles.label, { marginTop: 14 }]}>Completion %</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={draft.gamePercent}
+                    onChangeText={(v) =>
+                      setDraft((d) => ({ ...d, gamePercent: v }))
+                    }
+                    placeholder={Number(draft.progressTotal) > 0 ? 'Auto-calculated above' : '0-100'}
+                    placeholderTextColor="#9aa5b1"
+                    keyboardType="numeric"
+                    editable={!(Number(draft.progressTotal) > 0)}
+                  />
+                </>
+              ) : null}
+
+              <TouchableOpacity style={styles.saveBtn} onPress={saveItem}>
+                <Text style={styles.saveBtnText}>
+                  {editingId ? 'Save Changes' : 'Add'}
+                </Text>
+              </TouchableOpacity>
+
+              {editingId ? (
+                <TouchableOpacity style={styles.deleteBtn} onPress={deleteItem}>
+                  <Text style={styles.deleteBtnText}>Delete</Text>
+                </TouchableOpacity>
+              ) : null}
+
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => setModalOpen(false)}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 4 },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: CARD,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+    position: 'relative',
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  iconBtnText: { fontSize: 17 },
+  finishedBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    backgroundColor: '#3f8f82',
+    borderRadius: 9,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  finishedBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
+  finishedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: BORDER,
+  },
+  finishedThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    backgroundColor: CARD,
+    borderWidth: 1,
+    borderColor: BORDER,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    marginRight: 12,
+  },
+  finishedThumbImg: { width: '100%', height: '100%' },
+  finishedThumbLetter: { color: GOLD, fontSize: 18, fontWeight: '800' },
+  finishedTitle: { color: INK, fontSize: 14.5, fontWeight: '700' },
+  finishedSub: { color: DIM, fontSize: 11.5, marginTop: 2 },
+  finishedDate: { color: '#4fb894', fontSize: 11.5, marginTop: 2, fontWeight: '700' },
+  finishedAction: { paddingHorizontal: 8, paddingVertical: 6 },
+  finishedActionText: { color: '#8fc4e8', fontSize: 12, fontWeight: '700' },
+  iconBtnActive: { backgroundColor: GOLD },
+  chipSel: { backgroundColor: GOLD, borderColor: GOLD },
+  list: { paddingTop: 2 },
+  sortRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  sortLabel: { color: DIM, fontSize: 12, fontWeight: '700', marginRight: 2 },
+  sortChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: '#13221d',
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  sortChipSel: { borderColor: GOLD, backgroundColor: 'rgba(151,206,76,0.14)' },
+  sortChipText: { color: DIM, fontSize: 12.5, fontWeight: '700' },
+  sortChipTextSel: { color: GOLD },
+  grid: {
+    flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between',
+    paddingTop: 4,
+    // Breaks out of the screen's usual 16px side padding by 6px a side -
+    // TrackerCard.js sizes each card assuming a 10px edge inset (16-6),
+    // so change that constant too if this one changes.
+    marginHorizontal: -6,
+  },
+  card: {
+    flexDirection: 'row',
+    backgroundColor: CARD,
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 14,
+    borderLeftWidth: 5,
+    borderTopWidth: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+    borderTopColor: BORDER,
+    borderRightColor: BORDER,
+    borderBottomColor: BORDER,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  thumbWrap: {},
+  thumbPoster: {
+    width: 100,
+    height: 148,
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  thumbVideoWrap: {
+    width: 170,
+    height: 148,
+    borderRadius: 12,
+    backgroundColor: '#000',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  thumbVideo: { width: '100%', height: '100%' },
+  thumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  thumbLetter: { fontSize: 36, fontWeight: '700', color: '#fff' },
+  playBadge: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playBadgeText: {
+    fontSize: 26,
+    color: '#fff',
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowRadius: 6,
+  },
+  cardTopRow: { flexDirection: 'row', alignItems: 'center' },
+  cardTitle: { fontSize: 19, fontWeight: '700', color: INK, flex: 1 },
+  cardMeta: { fontSize: 13, color: DIM, marginTop: 2, textTransform: 'uppercase', fontWeight: '700' },
+  stampRow: { marginTop: 6, alignItems: 'flex-start' },
+  stamp: {
+    backgroundColor: '#332a13',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#f0dfb0',
+  },
+  stampText: { color: GOLD, fontSize: 10, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.4 },
+  releaseText: { fontSize: 13, color: DIM, fontWeight: '700', marginTop: 4 },
+  progressRow: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
+  barTrack: {
+    flex: 1,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    overflow: 'hidden',
+  },
+  barFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  progressLabel: { fontSize: 13, color: DIM, marginLeft: 8, fontWeight: '700' },
+  fab: {
+    position: 'absolute',
+    right: 20,
+    bottom: 90,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: GOLD,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  fabText: { color: '#0a1503', fontSize: 30, fontWeight: '400', marginTop: -2 },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: CARD,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    paddingBottom: 40,
+    maxHeight: '90%',
+  },
+  sheetTitle: { fontSize: 20, fontWeight: '700', color: INK, marginBottom: 12, textAlign: 'center' },
+  imgPreview: { width: '100%', height: 160, borderRadius: 12, marginBottom: 10 },
+  imgBtn: {
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  imgBtnText: { color: INK, fontSize: 14, fontWeight: '500' },
+  counterBig: { fontSize: 48, fontWeight: '800', color: INK, textAlign: 'center', marginTop: 8 },
+  counterRow: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginVertical: 20 },
+  counterBtn: {
+    backgroundColor: '#13221d',
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+  },
+  counterBtnText: { fontSize: 16, fontWeight: '700', color: INK },
+  label: { fontSize: 12, fontWeight: '600', color: DIM, marginTop: 12, marginBottom: 6 },
+  input: {
+    backgroundColor: '#13221d',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: INK,
+  },
+  catRow: { flexDirection: 'row', flexWrap: 'wrap' },
+  catChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: '#13221d',
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  catChipText: { fontSize: 13, color: INK, fontWeight: '600' },
+  catChipTextSel: { color: '#fff' },
+  visitedRow: { flexDirection: 'row', alignItems: 'center', marginTop: 16 },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: GOLD,
+    marginRight: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxDone: { backgroundColor: GOLD },
+  colorRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 },
+  colorDot: { width: 34, height: 34, borderRadius: 17, marginRight: 10, marginBottom: 10 },
+  colorDotSel: { borderWidth: 3, borderColor: INK },
+  saveBtn: {
+    backgroundColor: GOLD,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 20,
+  },
+  saveBtnText: { color: '#0a1503', fontSize: 16, fontWeight: '700' },
+  saveBtnAlt: { backgroundColor: CARD, borderWidth: 1, borderColor: GOLD, marginTop: 10 },
+  saveBtnTextAlt: { color: GOLD },
+  deleteBtn: { paddingVertical: 12, alignItems: 'center', marginTop: 8 },
+  deleteBtnText: { color: ROSE, fontSize: 14, fontWeight: '600' },
+  cancelBtn: { paddingVertical: 10, alignItems: 'center', marginTop: 2 },
+  cancelBtnText: { color: DIM, fontSize: 14 },
+
+  // Header + quick-filter chip row, visually boxed off from the grid below
+  // so the controls read as their own strip instead of floating loose
+  // above the list.
+  headerSection: {
+    backgroundColor: CARD,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: BORDER,
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 14,
+    marginBottom: 12,
+  },
+  quickFilterScroll: { flexGrow: 0, flexShrink: 0, marginHorizontal: -16, marginBottom: 14 },
+  quickFilterRow: { paddingHorizontal: 16, gap: 8 },
+  quickChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 18,
+    backgroundColor: CARD,
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  quickChipSel: { backgroundColor: GOLD, borderColor: GOLD },
+  quickChipText: { color: '#cfe3d6', fontSize: 13, fontWeight: '700' },
+  quickChipTextSel: { color: '#1a1f27' },
+
+  // Known-date / Not-sure-yet toggle for Release Date.
+  dateModeRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
+  dateModeChip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+    backgroundColor: '#13221d',
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  dateModeChipSel: { backgroundColor: GOLD, borderColor: GOLD },
+  dateModeChipText: { color: DIM, fontSize: 13, fontWeight: '700' },
+  dateModeChipTextSel: { color: '#1a1f27' },
+});

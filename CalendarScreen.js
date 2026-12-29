@@ -403,13 +403,11 @@ export default function CalendarScreen({ data, habits, setHabits, level, setLeve
         ) : null}
       </View>
 
-      {calendarViewMode === 'grid' ? (
-        <CalendarGrid
-          habits={habits}
-          selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
-        />
-      ) : null}
+      <CalendarGrid
+        habits={habits}
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
+      />
 
       {expiring.length > 0 && (
         <View style={shared.block}>

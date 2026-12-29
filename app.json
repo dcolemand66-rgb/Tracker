@@ -48,6 +48,16 @@
           "androidAppId": "ca-app-pub-3940256099942544~3347511713",
           "iosAppId": "ca-app-pub-3940256099942544~1458002511"
         }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Tracker uses the microphone so you can add tasks by voice.",
+          "speechRecognitionPermission": "Tracker uses speech recognition to turn what you say into text.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
       ]
     ],
     "experiments": {

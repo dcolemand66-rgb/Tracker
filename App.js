@@ -9,6 +9,8 @@ import {
   Animated,
   Easing,
   AppState,
+  ScrollView,
+  Keyboard,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -39,6 +41,12 @@ import TasksScreen from './TasksScreen';
 import AdsScreen from './AdsScreen';
 import EarnScreen from './EarnScreen';
 import TaskBanner from './TaskBanner';
+import HomeScreen from './HomeScreen';
+import BottomNav from './BottomNav';
+import SectionBar from './SectionBar';
+import SimplifyScreen from './SimplifyScreen';
+import { useAppPrefs } from './AppPrefs';
+import { sectionOf, activeSubTab, visibleSubs, SECTION_DEFAULT_TAB } from './navConfig';
 import { taskCounts } from './taskUtils';
 import SettingsScreen from './SettingsScreen';
 import TravelScreen from './TravelScreen';
@@ -72,7 +80,7 @@ function normalizeHabits(list) {
 const NAV_ITEMS = [
   { key: 'tasks', label: 'Tasks', icon: 'checkbox-marked-circle-outline' },
   { key: 'tracker', label: 'Tracker', icon: 'movie-open-outline' },
-  { key: 'priority', label: 'Priority', icon: 'target' },
+  { key: 'priority', label: 'Finished', icon: 'flag-checkered' },
   { key: 'roadmaps', label: 'Roadmaps', icon: 'map-marker-path' },
   { key: 'buylist', label: 'Buylist', icon: 'shopping-outline' },
   { key: 'habits', label: 'Habits', icon: 'fire' },
@@ -85,11 +93,13 @@ const NAV_ITEMS = [
 ];
 
 const TAB_LABELS = {
+  home: 'Home',
+  simplify: 'Simplify',
   tasks: 'Tasks',
   ads: 'Ads',
   earn: 'Earn',
   tracker: 'Tracker',
-  priority: 'Priority',
+  priority: 'Finished',
   roadmaps: 'Roadmaps',
   buylist: 'Buylist',
   information: 'Information',
@@ -109,7 +119,19 @@ const DRAWER_WIDTH = 280;
 
 function MainApp() {
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState('calendar');
+  const [tab, setTab] = useState('home');
+  const [prefs, updatePrefs] = useAppPrefs();
+  // The bottom bar steps aside while the keyboard is up so it doesn't
+  // squeeze the screen you're typing in.
+  const [kbOpen, setKbOpen] = useState(false);
+  useEffect(() => {
+    const a = Keyboard.addListener('keyboardDidShow', () => setKbOpen(true));
+    const b = Keyboard.addListener('keyboardDidHide', () => setKbOpen(false));
+    return () => {
+      a.remove();
+      b.remove();
+    };
+  }, []);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const [inventory, setInventory] = useState([]);
@@ -229,8 +251,37 @@ function MainApp() {
   }
 
   function selectTab(key) {
+    // Opening the Buylist from the menu always starts unfiltered (a
+    // category filter is only kept when coming from the Money tab).
+    if (key === 'buylist') setBuylistFilter('all');
     setTab(key);
     closeDrawer();
+  }
+
+  // ---- bottom bar navigation ----
+  // Jump to a screen from the bottom bar / chips. Filters that other screens
+  // pass along (Money -> Buylist category, Calendar -> Tracker category) are
+  // reset here so a normal visit always starts unfiltered.
+  function goTab(key) {
+    if (key === 'buylist') setBuylistFilter('all');
+    if (key === 'tracker') setTrackerFilter('all');
+    if (key === 'places') setPlacesKind('dating');
+    setTab(key);
+  }
+
+  function selectSection(sectionKey) {
+    const first = visibleSubs(sectionKey, prefs, null)[0];
+    goTab(first ? first.tab : SECTION_DEFAULT_TAB[sectionKey]);
+  }
+
+  function selectSub(key) {
+    goTab(key);
+  }
+
+  // Calendar -> Tracker: open the Tracker already on that title's category.
+  function openTrackerItem(item) {
+    setTrackerFilter((item && item.category) || 'all');
+    setTab('tracker');
   }
 
   function selectSubmenuItem(item) {
@@ -338,6 +389,13 @@ function MainApp() {
     setFarmingProgress(p.farmingProgress || {});
     setCalendarViewMode(p.calendarViewMode || 'agenda');
     setMeditationSettings(p.meditationSettings || { breathCount: 5, tempoId: 'medium', totalRounds: 1, soundOn: true });
+  }
+
+  // Money -> Buylist: jump to the Buylist tab, optionally already filtered
+  // to one category.
+  function openBuylist(categoryId) {
+    setBuylistFilter(categoryId || 'all');
+    setTab('buylist');
   }
 
   function handleInfoNavigate(targetTab, kind) {
@@ -831,33 +889,13 @@ function MainApp() {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar style="light" />
       <PortalBackdrop variant="app" />
-      <View style={styles.header}>
-        <TouchableOpacity onPress={openDrawer} style={styles.hamburgerBtn}>
-          <MaterialCommunityIcons name="menu" size={27} color={INK} />
-          {tasksDue > 0 ? (
-            <View
-              style={{
-                position: 'absolute',
-                top: 0,
-                right: -4,
-                minWidth: 17,
-                height: 17,
-                borderRadius: 9,
-                paddingHorizontal: 4,
-                backgroundColor: taskCountsNow.overdue > 0 ? '#ea5a5f' : GOLD,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Text style={{ color: '#0a1503', fontSize: 11, fontWeight: '900' }}>{tasksDue}</Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{activeLabel}</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <SectionBar
+        subs={visibleSubs(sectionOf(tab), prefs, tab)}
+        activeTab={activeSubTab(tab)}
+        onSelect={selectSub}
+      />
 
-      <TaskBanner counts={taskCountsNow} hidden={tab === 'tasks'} onPress={() => setTab('tasks')} />
+      <TaskBanner counts={taskCountsNow} hidden={tab === 'tasks' || tab === 'home' || !prefs.showBadges} onPress={() => setTab('tasks')} />
 
       {saveError ? (
         <TouchableOpacity
@@ -882,7 +920,7 @@ function MainApp() {
       ) : null}
 
       <View style={{ flex: 1 }}>
-        <ErrorBoundary key={tab} label={activeLabel} onReset={() => setTab('calendar')}>
+        <ErrorBoundary key={tab} label={activeLabel} onReset={() => setTab('home')}>
         {tab === 'earn' && (
           <EarnScreen earnData={earnData} setEarnData={setEarnData} setMoneyLog={setMoneyLog} />
         )}
@@ -890,6 +928,19 @@ function MainApp() {
         {tab === 'tasks' && (
           <TasksScreen todoItems={todoItems} setTodoItems={setTodoItems} />
         )}
+        {tab === 'home' && (
+          <HomeScreen
+            todoItems={todoItems}
+            setTodoItems={setTodoItems}
+            trackerItems={items}
+            setTrackerItems={setItems}
+            categories={categories}
+            prefs={prefs}
+            onOpenTrackerItem={openTrackerItem}
+            onOpenTasks={() => setTab('tasks')}
+          />
+        )}
+        {tab === 'simplify' && <SimplifyScreen prefs={prefs} updatePrefs={updatePrefs} />}
         {tab === 'calendar' && (
           <CalendarScreen
             data={data}
@@ -1064,6 +1115,7 @@ function MainApp() {
             buylist={buylist}
             buylistCategories={buylistCategories}
             trips={trips}
+            onOpenBuylist={openBuylist}
           />
         )}
         {tab === 'information' && (
@@ -1142,6 +1194,14 @@ function MainApp() {
         </ErrorBoundary>
       </View>
 
+      {kbOpen ? null : (
+        <BottomNav
+          active={sectionOf(tab)}
+          onSelect={selectSection}
+          badges={{ home: prefs.showBadges ? tasksDue : 0 }}
+        />
+      )}
+
       <Modal
         visible={drawerOpen}
         transparent
@@ -1159,6 +1219,13 @@ function MainApp() {
             <Text style={styles.drawerTitle}>TRACKER</Text>
             <Text style={styles.drawerSubtitle}>DIMENSION C-137</Text>
             <View style={styles.drawerTitleRule} />
+            {/* Scrollable: with 12 menu items the bottom ones (Earn, Calendar,
+                Settings) sat below the screen edge and couldn't be reached. */}
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+              showsVerticalScrollIndicator={false}
+            >
             {drawerSubmenu ? (
               <>
                 <TouchableOpacity
@@ -1224,6 +1291,7 @@ function MainApp() {
                 </TouchableOpacity>
               ))
             )}
+            </ScrollView>
           </Animated.View>
           <TouchableOpacity
             style={{ flex: 1 }}

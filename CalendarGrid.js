@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { GOLD, INK, DIM, CARD, BORDER } from './theme';
+import { GOLD, INK, DIM, CARD, BORDER, BORDER_STRONG } from './theme';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -103,6 +103,8 @@ export default function CalendarGrid({ habits, selectedDate, onSelectDate }) {
                 styles.cell,
                 !isLastCol && styles.cellBorderRight,
                 !isLastRow && styles.cellBorderBottom,
+                !cell.inMonth && styles.cellOut,
+                isSelected && styles.cellSelected,
               ]}
               onPress={() => cell.inMonth && onSelectDate(key)}
               activeOpacity={cell.inMonth ? 0.6 : 1}
@@ -125,6 +127,21 @@ export default function CalendarGrid({ habits, selectedDate, onSelectDate }) {
           );
         })}
       </View>
+      {selectedDate ? (() => {
+        const [sy, sm, sd] = selectedDate.split('-').map(Number);
+        const sel = new Date(sy, sm - 1, sd);
+        const n = habitCountForDow(sel.getDay());
+        return (
+          <View style={styles.footer}>
+            <Text style={styles.footerDate}>
+              {sel.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+            </Text>
+            <Text style={styles.footerSub}>
+              {n} habit{n === 1 ? '' : 's'} scheduled
+            </Text>
+          </View>
+        );
+      })() : null}
     </View>
   );
 }
@@ -135,10 +152,10 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     paddingTop: 14,
     paddingHorizontal: 10,
-    paddingBottom: 6,
+    paddingBottom: 10,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: BORDER_STRONG,
     overflow: 'hidden',
   },
   header: {
@@ -150,8 +167,14 @@ const styles = StyleSheet.create({
   },
   navBtn: { paddingHorizontal: 14, paddingVertical: 4 },
   navBtnText: { color: GOLD, fontSize: 24, fontWeight: '700' },
-  monthLabel: { color: INK, fontSize: 16, fontWeight: '700' },
-  weekdayRow: { flexDirection: 'row', marginBottom: 2 },
+  monthLabel: { color: INK, fontSize: 18, fontWeight: '800', letterSpacing: 0.5 },
+  weekdayRow: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(217,164,65,0.08)',
+    borderTopLeftRadius: 8,
+    borderTopRightRadius: 8,
+    paddingTop: 6,
+  },
   weekdayText: {
     flex: 1,
     textAlign: 'center',
@@ -164,9 +187,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     borderTopWidth: 1,
-    borderTopColor: BORDER,
+    borderTopColor: BORDER_STRONG,
     borderLeftWidth: 1,
-    borderLeftColor: BORDER,
+    borderLeftColor: BORDER_STRONG,
   },
   cell: {
     width: `${100 / 7}%`,
@@ -175,8 +198,19 @@ const styles = StyleSheet.create({
     paddingLeft: 5,
     alignItems: 'flex-start',
   },
-  cellBorderRight: { borderRightWidth: 1, borderRightColor: BORDER },
-  cellBorderBottom: { borderBottomWidth: 1, borderBottomColor: BORDER },
+  cellBorderRight: { borderRightWidth: 1, borderRightColor: BORDER_STRONG },
+  cellOut: { backgroundColor: 'rgba(0,0,0,0.25)' },
+  cellSelected: { backgroundColor: 'rgba(217,164,65,0.14)' },
+  cellBorderBottom: { borderBottomWidth: 1, borderBottomColor: BORDER_STRONG },
+  footer: {
+    marginTop: 10,
+    paddingTop: 10,
+    paddingHorizontal: 4,
+    borderTopWidth: 1,
+    borderTopColor: BORDER,
+  },
+  footerDate: { color: INK, fontSize: 14, fontWeight: '700' },
+  footerSub: { color: DIM, fontSize: 12, marginTop: 2 },
   dayNumWrap: {
     width: 24,
     height: 24,

@@ -10,6 +10,7 @@ import {
   Alert,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import VoiceMicButton from './VoiceMicButton';
 import { shared, GOLD, ROSE, INK, DIM, CARD, BORDER, INPUT_BG, JADE_LIGHT } from './theme';
 import { scheduleTodoNotification, cancelTodoNotification } from './notifications';
 import {
@@ -41,6 +42,7 @@ export default function TasksScreen({ todoItems, setTodoItems }) {
   const [text, setText] = useState('');
   const [due, setDue] = useState(todayKey);
   const [time, setTime] = useState('');
+  const [listening, setListening] = useState(false); // quick-add mic is live
   const [picker, setPicker] = useState(null); // 'quickDate' | 'quickTime' | 'editDate' | 'editTime'
 
   // edit sheet
@@ -335,6 +337,7 @@ export default function TasksScreen({ todoItems, setTodoItems }) {
             onSubmitEditing={addTask}
             returnKeyType="done"
           />
+          <VoiceMicButton value={text} onChange={setText} onListeningChange={setListening} style={styles.micBtn} />
           <TouchableOpacity
             style={[styles.addBtn, !text.trim() && { opacity: 0.35 }]}
             onPress={addTask}
@@ -343,6 +346,7 @@ export default function TasksScreen({ todoItems, setTodoItems }) {
             <Text style={styles.addBtnText}>＋</Text>
           </TouchableOpacity>
         </View>
+        {listening ? <Text style={styles.listeningText}>🎙️ Listening… speak your task, tap ⏹ when done</Text> : null}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -421,7 +425,14 @@ export default function TasksScreen({ todoItems, setTodoItems }) {
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
               <Text style={styles.sheetTitle}>Edit task</Text>
 
-              <Text style={styles.label}>Task</Text>
+              <View style={styles.labelRow}>
+                <Text style={[styles.label, { flex: 1 }]}>Task</Text>
+                <VoiceMicButton
+                  size={34}
+                  value={edit.text}
+                  onChange={(v) => setEdit((p) => ({ ...p, text: v }))}
+                />
+              </View>
               <TextInput
                 style={styles.input}
                 value={edit.text}
@@ -430,7 +441,15 @@ export default function TasksScreen({ todoItems, setTodoItems }) {
                 placeholderTextColor="#7c7466"
               />
 
-              <Text style={styles.label}>Notes</Text>
+              <View style={styles.labelRow}>
+                <Text style={[styles.label, { flex: 1 }]}>Notes</Text>
+                <VoiceMicButton
+                  size={34}
+                  continuous
+                  value={edit.notes}
+                  onChange={(v) => setEdit((p) => ({ ...p, notes: v }))}
+                />
+              </View>
               <TextInput
                 style={[styles.input, { height: 80, textAlignVertical: 'top' }]}
                 value={edit.notes}
@@ -610,6 +629,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: INK,
   },
+  micBtn: { marginLeft: 8 },
+  listeningText: { color: ROSE, fontSize: 12.5, fontWeight: '700', marginTop: 8, marginHorizontal: 16 },
+  labelRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
   addBtn: { backgroundColor: GOLD, borderRadius: 14, width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
   addBtnText: { color: '#0a1503', fontSize: 24, fontWeight: '700', marginTop: -2 },
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 10 },
