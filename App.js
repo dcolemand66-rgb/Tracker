@@ -895,7 +895,7 @@ function MainApp() {
         onSelect={selectSub}
       />
 
-      <TaskBanner counts={taskCountsNow} hidden={tab === 'tasks' || tab === 'home' || !prefs.showBadges} onPress={() => setTab('tasks')} />
+      <TaskBanner counts={taskCountsNow} hidden={tab === 'tasks' || tab === 'home' || tab === 'homelist' || !prefs.showBadges} onPress={() => setTab('tasks')} />
 
       {saveError ? (
         <TouchableOpacity
@@ -928,8 +928,9 @@ function MainApp() {
         {tab === 'tasks' && (
           <TasksScreen todoItems={todoItems} setTodoItems={setTodoItems} />
         )}
-        {tab === 'home' && (
+        {(tab === 'home' || tab === 'homelist') && (
           <HomeScreen
+            listMode={tab === 'homelist'}
             todoItems={todoItems}
             setTodoItems={setTodoItems}
             trackerItems={items}

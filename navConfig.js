@@ -16,7 +16,7 @@ export const SUBS = {
   home: [
     { tab: 'home', label: 'Calendar' },
     { tab: 'tasks', label: 'Tasks' },
-    { tab: 'calendar', label: 'Today' },
+    { tab: 'homelist', label: 'List' },
   ],
   tracking: [
     { tab: 'tracker', label: 'Tracker' },

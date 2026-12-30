@@ -231,20 +231,22 @@ function DayBlock({ dayKey, events, todayKey, selected, onSelect, showWhenEmpty,
   );
 }
 
+// List now lives in the top chip row (Calendar / Tasks / List); this switch
+// only picks between the two calendar layouts.
 const VIEWS = [
   { key: 'month', label: 'Month' },
   { key: 'week', label: 'Week' },
-  { key: 'agenda', label: 'List' },
 ];
 
-export default function HomeScreen({ todoItems, setTodoItems, trackerItems, setTrackerItems, categories, prefs, onOpenTrackerItem, onOpenTasks }) {
+export default function HomeScreen({ todoItems, setTodoItems, trackerItems, setTrackerItems, categories, prefs, onOpenTrackerItem, onOpenTasks, listMode }) {
   const todayKey = dateKey();
   const [cursor, setCursor] = useState(() => {
     const t = new Date();
     return { y: t.getFullYear(), m: t.getMonth() };
   });
   const [selected, setSelected] = useState(todayKey);
-  const [view, setView] = useState((prefs && prefs.homeView) || 'month');
+  const [viewPref, setView] = useState((prefs && prefs.homeView) || 'month');
+  const view = listMode ? 'agenda' : viewPref === 'week' ? 'week' : 'month';
   const [kinds, setKinds] = useState({ ...((prefs && prefs.homeKinds) || {}) });
   const [draft, setDraft] = useState('');
   const swipe = useRef({ x: 0, y: 0 });
@@ -457,6 +459,26 @@ export default function HomeScreen({ todoItems, setTodoItems, trackerItems, setT
             <Text style={styles.navArrow}>›</Text>
           </TouchableOpacity>
         </View>
+        <View style={styles.weekStrip}>
+          {days.map((k) => {
+            const d = parseKey(k);
+            const n = eventsOn(k).length;
+            const isSel = k === selected;
+            const isToday = k === todayKey;
+            return (
+              <TouchableOpacity
+                key={k}
+                style={[styles.weekTile, isToday && styles.weekTileToday, isSel && styles.weekTileSel]}
+                onPress={() => setSelected(k)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.weekTileDow, isSel && { color: '#0a1503' }]}>{DOW[d.getDay()]}</Text>
+                <Text style={[styles.weekTileNum, isToday && !isSel && { color: GOLD }, isSel && { color: '#0a1503' }]}>{d.getDate()}</Text>
+                <View style={[styles.weekTileDot, { opacity: n ? 1 : 0.15 }, isSel && { backgroundColor: '#0a1503' }]} />
+              </TouchableOpacity>
+            );
+          })}
+        </View>
         {days.map((k) => (
           <DayBlock key={k} dayKey={k} events={eventsOn(k)} todayKey={todayKey} selected={k === selected} onSelect={setSelected} showWhenEmpty {...rowProps} />
         ))}
@@ -507,7 +529,7 @@ export default function HomeScreen({ todoItems, setTodoItems, trackerItems, setT
     <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       {/* Countdown strip */}
       {nextUp.length > 0 || overdueCount > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip} style={{ marginBottom: 12 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip} style={{ marginBottom: 12, marginHorizontal: -16 }}>
           {overdueCount > 0 && kinds.tasks ? (
             <TouchableOpacity style={[styles.cd, { borderColor: ROSE }]} onPress={onOpenTasks} activeOpacity={0.8}>
               <Text style={[styles.cdBig, { color: ROSE }]}>{overdueCount}</Text>
@@ -538,14 +560,23 @@ export default function HomeScreen({ todoItems, setTodoItems, trackerItems, setT
       ) : null}
 
       {/* View switch + filters */}
-      <View style={styles.segment}>
-        {VIEWS.map((v) => (
-          <TouchableOpacity key={v.key} style={[styles.segBtn, view === v.key && styles.segBtnOn]} onPress={() => setView(v.key)}>
-            <Text style={[styles.segText, view === v.key && styles.segTextOn]}>{v.label}</Text>
-          </TouchableOpacity>
-        ))}
+      <View style={styles.toolbar}>
+        {listMode ? (
+          <Text style={styles.toolbarTitle}>Upcoming</Text>
+        ) : (
+          <View style={[styles.segment, { flex: 1, marginBottom: 0 }]}>
+            {VIEWS.map((v) => (
+              <TouchableOpacity key={v.key} style={[styles.segBtn, view === v.key && styles.segBtnOn]} onPress={() => setView(v.key)}>
+                <Text style={[styles.segText, view === v.key && styles.segTextOn]}>{v.label}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity style={[styles.segBtn, styles.segBtnToday]} onPress={goToday} activeOpacity={0.8}>
+              <Text style={styles.todayBtnText}>Today</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow} style={{ marginBottom: 12 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow} style={{ marginBottom: 12, marginHorizontal: -16 }}>
         {KIND_ORDER.map((k) => {
           const on = !!kinds[k];
           return (
@@ -563,7 +594,9 @@ export default function HomeScreen({ todoItems, setTodoItems, trackerItems, setT
       </ScrollView>
 
       {/* Quick add for the selected day */}
-      <View style={styles.addRow}>
+      <View style={styles.addCard}>
+        <Text style={styles.addLabel}>QUICK ADD</Text>
+        <View style={styles.addRow}>
         <TextInput
           style={styles.addInput}
           value={draft}
@@ -576,6 +609,7 @@ export default function HomeScreen({ todoItems, setTodoItems, trackerItems, setT
         <TouchableOpacity style={[styles.addBtn, !draft.trim() && { opacity: 0.35 }]} onPress={addTask} disabled={!draft.trim()}>
           <Text style={styles.addBtnText}>＋</Text>
         </TouchableOpacity>
+        </View>
       </View>
 
       {view === 'month' ? renderMonth() : view === 'week' ? renderWeek() : renderAgenda()}
@@ -585,7 +619,7 @@ export default function HomeScreen({ todoItems, setTodoItems, trackerItems, setT
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
-  strip: { gap: 10, paddingRight: 8 },
+  strip: { gap: 10, paddingHorizontal: 16 },
   cd: {
     width: 118,
     backgroundColor: CARD,
@@ -612,7 +646,7 @@ const styles = StyleSheet.create({
   segBtnOn: { backgroundColor: GOLD },
   segText: { color: DIM, fontSize: 14, fontWeight: '800' },
   segTextOn: { color: '#0a1503' },
-  filterRow: { gap: 8, paddingRight: 8 },
+  filterRow: { gap: 8, paddingHorizontal: 16 },
   filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -625,7 +659,20 @@ const styles = StyleSheet.create({
   },
   filterDot: { width: 8, height: 8, borderRadius: 4, marginRight: 7 },
   filterText: { color: DIM, fontSize: 12.5, fontWeight: '800' },
-  addRow: { flexDirection: 'row', marginBottom: 14 },
+  addCard: { backgroundColor: CARD, borderRadius: 14, borderWidth: 1, borderColor: BORDER, padding: 12, marginBottom: 22 },
+  addLabel: { color: DIM, fontSize: 10.5, fontWeight: '900', letterSpacing: 1, marginBottom: 8 },
+  addRow: { flexDirection: 'row' },
+  toolbar: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
+  toolbarTitle: { flex: 1, color: INK, fontSize: 18, fontWeight: '900' },
+  segBtnToday: { borderLeftWidth: 1, borderLeftColor: BORDER },
+  todayBtnText: { color: GOLD, fontSize: 14, fontWeight: '800' },
+  weekStrip: { flexDirection: 'row', gap: 6, marginBottom: 14 },
+  weekTile: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 14, backgroundColor: CARD, borderWidth: 1, borderColor: BORDER },
+  weekTileToday: { borderColor: GOLD, borderWidth: 1.5 },
+  weekTileSel: { backgroundColor: GOLD, borderColor: GOLD },
+  weekTileDow: { color: DIM, fontSize: 11, fontWeight: '800' },
+  weekTileNum: { color: INK, fontSize: 18, fontWeight: '900', marginTop: 2 },
+  weekTileDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: GOLD, marginTop: 5 },
   addInput: {
     flex: 1,
     backgroundColor: INPUT_BG,
@@ -656,7 +703,7 @@ const styles = StyleSheet.create({
   more: { color: DIM, fontSize: 10, fontWeight: '900', marginTop: -2 },
   swipeHint: { color: '#5d7268', fontSize: 11, textAlign: 'center', marginTop: 6, marginBottom: 14 },
   day: { backgroundColor: CARD, borderRadius: 14, borderWidth: 1, borderColor: BORDER, padding: 12, marginBottom: 10 },
-  daySelected: { borderColor: GOLD },
+  daySelected: { borderColor: GOLD, borderWidth: 1.5, backgroundColor: 'rgba(160,210,70,0.07)' },
   dayHead: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
   dayTitle: { flex: 1, color: INK, fontSize: 14.5, fontWeight: '800' },
   dayCount: { color: DIM, fontSize: 13, fontWeight: '800' },
